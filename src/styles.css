@@ -1,0 +1,97 @@
+@import 'tailwindcss';
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+}
+
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(#ffffff, #121214);
+  --surface: light-dark(#f4f4f5, #1c1c1f);
+  --raised: light-dark(#ffffff, #232327);
+  --line: light-dark(#e2e2e5, #333338);
+  --ink: light-dark(#18181b, #f4f4f5);
+  --muted: light-dark(#5f5f68, #a5a5af);
+  --accent: light-dark(#d6185a, #ff5c8f);
+  --on-accent: light-dark(#ffffff, #1b0009);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@layer base {
+  /* Keep focused elements clear of the fixed header and player bar. */
+  html {
+    scroll-padding: 5rem 0 8rem;
+  }
+  body {
+    @apply bg-canvas text-ink antialiased;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Range input whose filled part is set with --fill (0-100%). */
+.slider {
+  --track: color-mix(in srgb, var(--ink) 18%, transparent);
+  appearance: none;
+  height: 20px;
+  background: linear-gradient(
+      to right,
+      var(--accent) var(--fill, 0%),
+      var(--track) var(--fill, 0%)
+    )
+    center / 100% 4px no-repeat;
+  cursor: pointer;
+  touch-action: none;
+}
+.slider:disabled {
+  cursor: default;
+}
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.slider::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.slider:disabled::-webkit-slider-thumb {
+  visibility: hidden;
+}
+.slider:disabled::-moz-range-thumb {
+  visibility: hidden;
+}
+
+/* Colours derived from the song, so every song without a cover still looks distinct. */
+.song-gradient {
+  background: linear-gradient(135deg, hsl(var(--hue) 55% 42%), hsl(calc(var(--hue) + 55) 50% 26%));
+}
