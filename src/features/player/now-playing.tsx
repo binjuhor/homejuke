@@ -3,6 +3,7 @@ import { currentSongQuery, playerStateQuery } from '../../api/queries';
 import { Cover, hueStyle } from '../../components/cover';
 import { t } from '../../i18n';
 import { songArtist, songTitle } from '../../lib/song-text';
+import { FavouriteButton, PlaylistButton } from '../songs/song-buttons';
 import { ModeButtons, PlayButton } from './controls';
 import { VolumeControl } from './volume-control';
 
@@ -29,6 +30,12 @@ export function NowPlaying() {
             <p className="mt-2 break-words text-white/85">
               {song && hasSong ? [songArtist(song), song.Album].filter(Boolean).join(' · ') : t.player.nothingHint}
             </p>
+            {song?.uri && (
+              <div className="mt-3 -ml-2 flex">
+                <FavouriteButton uri={song.uri} title={songTitle(song)} className="text-white hover:text-white" />
+                <PlaylistButton uri={song.uri} title={songTitle(song)} className="text-white hover:text-white" />
+              </div>
+            )}
           </div>
         </div>
         {/* The player bar has no room for these on small screens. */}
