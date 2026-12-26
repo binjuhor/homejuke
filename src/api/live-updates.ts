@@ -3,6 +3,7 @@ import { showToast } from '../components/toasts';
 import { elapsedAt } from '../features/player/progress';
 import { call, formatServerMessage } from './client';
 import { currentSongQuery, optionsQuery, playerStateQuery, queueQuery, withArrivalTime } from './queries';
+import { announceScriptEnd } from './script-results';
 import type { SocketEvent } from './socket';
 import type { PlayerState, ServerMessage, TimedPlayerState } from './types';
 
@@ -78,10 +79,19 @@ export function applyEvent(client: QueryClient, { method, params }: SocketEvent)
       break;
     case 'notify': {
       const message = params as ServerMessage;
-      showToast(formatServerMessage(message), isProblem(message.severity) ? 'error' : 'info');
+      const failed = isProblem(message.severity);
+      // Other good news is internal, such as finished cache updates.
+      if (failed || message.facility === 'script') showToast(notificationText(message), failed ? 'error' : 'info');
+      if (message.facility === 'script') announceScriptEnd(!failed);
       break;
     }
   }
+}
+
+/** Our scripts fail with text meant for people, which myMPD wraps in technical detail. */
+function notificationText(message: ServerMessage): string {
+  const reason = /^Runtime error: (.+)$/s.exec(String(message.data?.msg ?? ''))?.[1];
+  return message.facility === 'script' && reason ? reason : formatServerMessage(message);
 }
 
 function isProblem(severity: string | undefined): boolean {

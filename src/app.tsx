@@ -7,6 +7,7 @@ import { openSocket } from './api/socket';
 import { Toasts } from './components/toasts';
 import { UserMenu } from './components/user-menu';
 import { APP_NAME } from './config';
+import { AddLink } from './features/add-link/add-link';
 import { NowPlaying } from './features/player/now-playing';
 import { PlayerBar } from './features/player/player-bar';
 import { Queue } from './features/queue/queue';
@@ -90,7 +91,8 @@ export function App() {
           {problem && <p className="bg-accent px-4 py-2 text-center text-sm text-on-accent">{problem}</p>}
         </div>
       </header>
-      <main className="mx-auto max-w-6xl pb-40 md:px-6 md:pt-6">
+      <main className="mx-auto max-w-6xl pb-40 md:px-6">
+        <AddLink />
         <NowPlaying />
         <Queue />
       </main>
