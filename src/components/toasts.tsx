@@ -25,8 +25,10 @@ function dismiss(id: number): void {
 
 export function showToast(text: string, kind: Kind = 'info'): void {
   const id = nextId++;
-  // Repeated errors replace each other instead of piling up.
-  update([...toasts.filter((toast) => toast.text !== text), { id, text, kind }].slice(-MAX_VISIBLE));
+  // myMPD can report one problem twice, once with extra technical detail. Keep the shorter text.
+  const same = toasts.find((toast) => toast.text.includes(text) || text.includes(toast.text));
+  const shown = same && same.text.length < text.length ? same.text : text;
+  update([...toasts.filter((toast) => toast !== same), { id, text: shown, kind }].slice(-MAX_VISIBLE));
   setTimeout(() => dismiss(id), kind === 'error' ? 8000 : 4000);
 }
 

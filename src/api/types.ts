@@ -58,6 +58,7 @@ export interface Settings {
 /** Text with %{name} placeholders, filled from data. */
 export interface ServerMessage {
   message: string;
+  facility?: string;
   severity?: string;
   data?: Record<string, unknown>;
 }
@@ -90,4 +91,6 @@ export interface Methods {
   QUEUE_SHUFFLE: { params: NoParams; result: unknown };
   QUEUE_CROP: { params: NoParams; result: unknown };
   QUEUE_CLEAR: { params: NoParams; result: unknown };
+  /** Only starts the script. Its outcome arrives as a "notify" event. */
+  SCRIPT_EXECUTE: { params: { script: string; arguments: Record<string, string> }; result: unknown };
 }
