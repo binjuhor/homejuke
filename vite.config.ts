@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config';
 // Paths served by the gateway. Log in at the gateway's own port once: cookies
 // ignore ports, so the session also works on the dev server.
 const gateway = process.env.HOMEJUKE_GATEWAY ?? 'http://localhost:8085';
-const gatewayPaths = ['/api', '/albumart', '/playlistart', '/assets', '/login', '/logout'];
+const gatewayPaths = ['/api', '/albumart', '/playlistart', '/assets', '/nct-info', '/login', '/logout'];
 
 export default defineConfig({
   base: '/app/',

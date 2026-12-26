@@ -9,6 +9,7 @@ import { IconButton } from '../../components/icon-button';
 import { t } from '../../i18n';
 import { formatTime } from '../../lib/format-time';
 import { songArtist, songTitle } from '../../lib/song-text';
+import { useNamedSong } from '../songs/use-named-song';
 
 interface Props {
   song: QueueSong;
@@ -16,7 +17,8 @@ interface Props {
   random: boolean;
 }
 
-export function QueueRow({ song, current, random }: Props) {
+export function QueueRow({ song: listed, current, random }: Props) {
+  const song = useNamedSong(listed);
   const title = songTitle(song);
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
     id: song.id,

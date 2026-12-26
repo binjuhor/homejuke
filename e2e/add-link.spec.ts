@@ -28,7 +28,7 @@ test('adds to the queue without interrupting the music', async ({ page }) => {
   await field(page).fill('https://www.nhaccuatui.com/playlist/abc');
   await page.getByRole('button', { name: 'Add to queue' }).click();
   await expect(rows(page)).toHaveCount(4);
-  await expect(rows(page).last()).toContainText('NhacCuaTui song');
+  await expect(rows(page).last()).toContainText('Tết ccc');
   await expect(heading(page)).toHaveText('Second Song');
 });
 

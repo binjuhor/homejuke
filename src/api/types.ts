@@ -95,6 +95,20 @@ export interface PlayedSong extends Song {
   LastPlayed: number;
 }
 
+export interface Script {
+  name: string;
+  /** `arguments` describe the inputs, such as "Room|select;Kitchen;Bath". */
+  metadata: { order: number; arguments?: string[] };
+}
+
+/** One tile of myMPD's home screen. Widgets have no command. */
+export interface HomeIcon {
+  type: string;
+  name: string;
+  cmd?: string;
+  options?: string[];
+}
+
 export type BrowseTag = 'Artist' | 'Genre';
 
 export interface Page<T> {
@@ -175,6 +189,28 @@ export interface Methods {
   PLAYLIST_CONTENT_RM_POSITIONS: { params: { plist: string; positions: number[] }; result: unknown };
   PLAYLIST_RENAME: { params: { plist: string; newName: string }; result: unknown };
   PLAYLIST_RM: { params: { plists: string[] }; result: unknown };
+  QUEUE_REPLACE_URIS: { params: { uris: string[]; play: boolean }; result: unknown };
+  QUEUE_REPLACE_ALBUMS: { params: { albumids: string[]; play: boolean }; result: unknown };
+  QUEUE_REPLACE_PLAYLISTS: { params: { plists: string[]; play: boolean }; result: unknown };
+  HOME_ICON_LIST: { params: PageParams; result: { data: HomeIcon[] } };
+  HOME_ICON_SAVE: {
+    params: {
+      replace: boolean;
+      oldpos: number;
+      name: string;
+      ligature: string;
+      bgcolor: string;
+      color: string;
+      image: string;
+      cmd: string;
+      options: string[];
+    };
+    result: unknown;
+  };
+  HOME_ICON_RM: { params: { pos: number }; result: unknown };
+  /** Moves an icon in front of the one now at `to`. */
+  HOME_ICON_MOVE: { params: { from: number; to: number }; result: unknown };
+  SCRIPT_LIST: { params: PageParams & { all: boolean }; result: { data: Script[] } };
   /** Only starts the script. Its outcome arrives as a "notify" event. */
   SCRIPT_EXECUTE: { params: { script: string; arguments: Record<string, string> }; result: unknown };
 }

@@ -3,12 +3,13 @@ import { currentSongQuery } from '../../api/queries';
 import { Cover } from '../../components/cover';
 import { t } from '../../i18n';
 import { songArtist, songTitle } from '../../lib/song-text';
+import { useNamedSong } from '../songs/use-named-song';
 import { ModeButtons, PlayButton, SkipButton } from './controls';
 import { SeekBar } from './seek-bar';
 import { VolumeControl } from './volume-control';
 
 export function PlayerBar() {
-  const { data: song } = useQuery(currentSongQuery);
+  const song = useNamedSong(useQuery(currentSongQuery).data);
   const hasSong = Boolean(song?.uri);
   return (
     <footer

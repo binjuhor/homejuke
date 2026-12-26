@@ -10,9 +10,17 @@ import { t } from '../../i18n';
 import { formatTime } from '../../lib/format-time';
 import { songArtist, songTitle } from '../../lib/song-text';
 import { FavouriteButton, PlaylistButton } from './song-buttons';
+import { useNamedSong } from './use-named-song';
+
+interface Props {
+  song: Song;
+  /** Extra button, given the title it should mention. */
+  action?: (title: string) => ReactNode;
+}
 
 /** A song outside the queue. */
-export function SongRow({ song, children }: { song: Song; children?: ReactNode }) {
+export function SongRow({ song: listed, action }: Props) {
+  const song = useNamedSong(listed);
   const title = songTitle(song) || t.song.unknown;
   const add = useMutation({
     mutationFn: (play: boolean) => call('QUEUE_APPEND_URIS', { uris: [song.uri], play }),
@@ -41,7 +49,7 @@ export function SongRow({ song, children }: { song: Song; children?: ReactNode }
         <FavouriteButton uri={song.uri} title={title} />
         <IconButton icon={ListPlus} size={18} label={t.song.queue(title)} onClick={() => add.mutate(false)} />
         <PlaylistButton uri={song.uri} title={title} />
-        {children}
+        {action?.(title)}
       </div>
     </li>
   );

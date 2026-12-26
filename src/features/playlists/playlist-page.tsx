@@ -11,7 +11,7 @@ import { QueryStatus } from '../../components/query-status';
 import { FAVOURITES } from '../../config';
 import { t } from '../../i18n';
 import { navigate, pathTo } from '../../lib/router';
-import { songTitle } from '../../lib/song-text';
+import { PinButton } from '../home/pin-button';
 import { CollectionHeader } from '../library/collection-header';
 import { SongRow } from '../songs/song-row';
 
@@ -91,6 +91,13 @@ export function PlaylistPage({ name }: { name: string }) {
         subtitle={smart ? t.playlist.smart : undefined}
         add={songs.length > 0 ? (play) => call('QUEUE_APPEND_PLAYLISTS', { plists: [name], play }) : undefined}
       >
+        {query.isSuccess && (
+          <PinButton
+            name={name}
+            cmd="appendPlayQueue"
+            options={[smart ? 'smartpls' : 'plist', name]}
+          />
+        )}
         {!isFavourites && query.isSuccess && <PlaylistMenu name={name} />}
       </CollectionHeader>
       {missing ? (
@@ -104,19 +111,24 @@ export function PlaylistPage({ name }: { name: string }) {
       )}
       <ul>
         {songs.map((song) => (
-          <SongRow key={`${song.Pos} ${song.uri}`} song={song}>
-            {/* Favourites are removed with the heart. */}
-            {!smart && !isFavourites && (
-              <IconButton
-                icon={X}
-                size={18}
-                label={t.playlist.removeSong(songTitle(song))}
-                // Positions shift after each removal, so wait for the updated list.
-                disabled={removeSong.isPending || query.isFetching}
-                onClick={() => removeSong.mutate(song)}
-              />
-            )}
-          </SongRow>
+          <SongRow
+            key={`${song.Pos} ${song.uri}`}
+            song={song}
+            action={(title) =>
+              // Favourites are removed with the heart.
+              !smart &&
+              !isFavourites && (
+                <IconButton
+                  icon={X}
+                  size={18}
+                  label={t.playlist.removeSong(title)}
+                  // Positions shift after each removal, so wait for the updated list.
+                  disabled={removeSong.isPending || query.isFetching}
+                  onClick={() => removeSong.mutate(song)}
+                />
+              )
+            }
+          />
         ))}
       </ul>
       <LoadMore query={query} />

@@ -1,6 +1,8 @@
 /** All interface text. A new language is a new file with the same shape. */
 export const en = {
   errors: {
+    page: 'This page ran into a problem.',
+    reload: 'Reload',
     unreachable: 'Can’t reach the server.',
     sessionEnded: 'Your session has ended.',
     http: (status: number) => `The server returned an error (${status}).`,
@@ -57,7 +59,7 @@ export const en = {
     },
   },
   queue: {
-    nctSong: 'NhacCuaTui song (title appears when it plays)',
+    nctSong: 'NhacCuaTui song',
     title: 'Up next',
     count: (songs: number) => (songs === 1 ? '1 song' : `${songs} songs`),
     empty: 'The queue is empty',
@@ -85,6 +87,29 @@ export const en = {
     home: 'Home',
     search: 'Search',
     library: 'Library',
+    scripts: 'Scripts',
+  },
+  shortcuts: {
+    title: 'Shortcuts',
+    edit: 'Edit shortcuts',
+    done: 'Done',
+    pin: (name: string) => `Add ${name} to the home page`,
+    pinned: (name: string) => `Added ${name} to the home page`,
+    unpin: (name: string) => `Remove shortcut ${name}`,
+    earlier: (name: string) => `Move shortcut ${name} earlier`,
+    later: (name: string) => `Move shortcut ${name} later`,
+    changed: 'The shortcuts changed on another device. Try again.',
+    classicOnly: 'This shortcut only works in classic myMPD.',
+  },
+  scripts: {
+    title: 'Scripts',
+    hint: 'Scripts run on the server. Create and edit them in classic myMPD for now.',
+    none: 'No scripts yet.',
+    run: 'Run',
+    runScript: (name: string) => `Run ${name}`,
+    started: (name: string) => `Started ${name}`,
+    inputs: (names: string[]) => `Asks for ${names.join(', ')}`,
+    choose: 'Choose…',
   },
   song: {
     unknown: 'Unknown song',
@@ -146,7 +171,8 @@ export const en = {
     smart: 'Smart playlist',
     noFavourites: 'No favourites yet. Tap the heart next to a song to add it.',
   },
-  common: { cancel: 'Cancel', save: 'Save', dismiss: 'Dismiss' },
+  common: {
+    edit: 'Edit', cancel: 'Cancel', save: 'Save', dismiss: 'Dismiss' },
 };
 
 export type Messages = typeof en;
