@@ -1,0 +1,101 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { call } from './api/client';
+import { applyEvent, syncAll, syncState } from './api/live-updates';
+import { currentSongQuery, optionsQuery, playerStateQuery } from './api/queries';
+import { openSocket } from './api/socket';
+import { Toasts } from './components/toasts';
+import { UserMenu } from './components/user-menu';
+import { APP_NAME } from './config';
+import { NowPlaying } from './features/player/now-playing';
+import { PlayerBar } from './features/player/player-bar';
+import { Queue } from './features/queue/queue';
+import { t } from './i18n';
+import { songArtist, songTitle } from './lib/song-text';
+
+const SYNC_MS = 10_000;
+const LENGTH_CHECKS_MS = [400, 1_000, 2_000, 4_000, 7_000];
+
+/** Keeps the query cache in step with the server. Returns whether it is connected. */
+function useLiveUpdates(): boolean {
+  const client = useQueryClient();
+  const [connected, setConnected] = useState(true);
+  useEffect(
+    () =>
+      openSocket({
+        onEvent: (event) => applyEvent(client, event),
+        onOpen: () => {
+          setConnected(true);
+          void client.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== 'cover' });
+        },
+        onClose: () => setConnected(false),
+        // Browsers hide why a socket was refused. A normal request redirects to login if needed.
+        onRefused: () => void call('PLAYER_STATE').catch(() => {}),
+      }),
+    [client],
+  );
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void syncAll(client);
+    }, SYNC_MS);
+    return () => clearInterval(timer);
+  }, [client]);
+  return connected;
+}
+
+/** A stream's length is only known shortly after it starts, and myMPD sends no event for it. */
+function useStreamLength(): void {
+  const client = useQueryClient();
+  const { data: state } = useQuery(playerStateQuery);
+  const unknown = state?.state === 'play' && state.totalTime === 0;
+  const songId = state?.currentSongId;
+  useEffect(() => {
+    if (!unknown) return;
+    const timers = LENGTH_CHECKS_MS.map((ms) => setTimeout(() => void syncState(client), ms));
+    return () => timers.forEach(clearTimeout);
+  }, [client, unknown, songId]);
+}
+
+function useDocumentTitle(): void {
+  const { data: state } = useQuery(playerStateQuery);
+  const { data: song } = useQuery(currentSongQuery);
+  const playing = state?.state === 'play' && song?.uri;
+  const title = playing ? [songTitle(song), songArtist(song), APP_NAME].filter(Boolean).join(' · ') : APP_NAME;
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+}
+
+export function App() {
+  const connected = useLiveUpdates();
+  const { data: options } = useQuery(optionsQuery);
+  useStreamLength();
+  useDocumentTitle();
+  const problem = !connected
+    ? t.connection.reconnecting
+    : options?.mpdConnected === false
+      ? t.connection.playerOffline
+      : null;
+  return (
+    <>
+      <header className="sticky top-0 z-20 border-b border-line bg-canvas">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 md:px-6">
+          <span className="flex items-center gap-2 text-lg font-bold">
+            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="size-7" />
+            {APP_NAME}
+          </span>
+          <UserMenu />
+        </div>
+        <div role="status">
+          {problem && <p className="bg-accent px-4 py-2 text-center text-sm text-on-accent">{problem}</p>}
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl pb-40 md:px-6 md:pt-6">
+        <NowPlaying />
+        <Queue />
+      </main>
+      <PlayerBar />
+      <Toasts />
+    </>
+  );
+}
