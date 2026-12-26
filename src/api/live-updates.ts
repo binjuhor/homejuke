@@ -7,6 +7,9 @@ import { announceScriptEnd } from './script-results';
 import type { SocketEvent } from './socket';
 import type { PlayerState, ServerMessage, TimedPlayerState } from './types';
 
+/** The message is sent just before the new album list is in place. */
+const ALBUMS_READY_MS = 500;
+
 /** Drops any request already under way, since its reply may describe the old situation. */
 async function refetch(client: QueryClient, queryKey: QueryKey): Promise<void> {
   await client.cancelQueries({ queryKey });
@@ -71,6 +74,18 @@ export function applyEvent(client: QueryClient, { method, params }: SocketEvent)
     case 'update_options':
       void refetch(client, optionsQuery.queryKey);
       break;
+    case 'update_stored_playlist':
+      for (const key of ['playlists', 'playlist-songs']) void refetch(client, [key]);
+      // Hearts still being saved would flip back. They refresh once the last one is saved.
+      if (client.isMutating({ mutationKey: ['favourites'] }) === 0) void refetch(client, ['favourites']);
+      break;
+    case 'update_database':
+    case 'update_finished':
+      void refetch(client, ['library']);
+      break;
+    case 'update_last_played':
+      void refetch(client, ['recent']);
+      break;
     case 'mpd_connected':
       void client.invalidateQueries();
       break;
@@ -83,6 +98,12 @@ export function applyEvent(client: QueryClient, { method, params }: SocketEvent)
       // Other good news is internal, such as finished cache updates.
       if (failed || message.facility === 'script') showToast(notificationText(message), failed ? 'error' : 'info');
       if (message.facility === 'script') announceScriptEnd(!failed);
+      // myMPD rebuilds its album list a while after "update_database", and only this says it is done.
+      if (message.facility === 'database' && !failed) {
+        setTimeout(() => {
+          for (const key of ['albums', 'album']) void refetch(client, ['library', key]);
+        }, ALBUMS_READY_MS);
+      }
       break;
     }
   }

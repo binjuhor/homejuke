@@ -1,17 +1,23 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { call } from './api/client';
 import { applyEvent, syncAll, syncState } from './api/live-updates';
 import { currentSongQuery, optionsQuery, playerStateQuery } from './api/queries';
 import { openSocket } from './api/socket';
+import { MainNav, type MainPage } from './components/main-nav';
 import { Toasts } from './components/toasts';
 import { UserMenu } from './components/user-menu';
 import { APP_NAME } from './config';
 import { AddLink } from './features/add-link/add-link';
+import { AlbumPage, FolderPage, TagPage } from './features/library/detail-pages';
+import { LibraryPage } from './features/library/library-page';
+import { SearchPage } from './features/library/search-page';
 import { NowPlaying } from './features/player/now-playing';
 import { PlayerBar } from './features/player/player-bar';
+import { PlaylistPage } from './features/playlists/playlist-page';
 import { Queue } from './features/queue/queue';
 import { t } from './i18n';
+import { parsePath, useHash } from './lib/router';
 import { songArtist, songTitle } from './lib/song-text';
 
 const SYNC_MS = 10_000;
@@ -67,7 +73,29 @@ function useDocumentTitle(): void {
   }, [title]);
 }
 
+function Home() {
+  return (
+    <>
+      <NowPlaying />
+      <Queue />
+    </>
+  );
+}
+
+function pageFor([page, first, second]: string[]): { section: MainPage; content: ReactNode } {
+  if (page === 'search') return { section: 'search', content: <SearchPage text={first ?? ''} /> };
+  if (page === 'library') return { section: 'library', content: <LibraryPage tab={first} /> };
+  if (page === 'album' && first) return { section: 'library', content: <AlbumPage key={first} id={first} /> };
+  if (page === 'folder' && first) return { section: 'library', content: <FolderPage key={first} path={first} /> };
+  if (page === 'playlist' && first) return { section: 'library', content: <PlaylistPage key={first} name={first} /> };
+  if (page === 'tag' && (first === 'Artist' || first === 'Genre') && second) {
+    return { section: 'library', content: <TagPage key={second} tag={first} value={second} /> };
+  }
+  return { section: 'home', content: <Home /> };
+}
+
 export function App() {
+  const { section, content } = pageFor(parsePath(useHash()));
   const connected = useLiveUpdates();
   const { data: options } = useQuery(optionsQuery);
   useStreamLength();
@@ -80,11 +108,12 @@ export function App() {
   return (
     <>
       <header className="sticky top-0 z-20 border-b border-line bg-canvas">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 md:px-6">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 md:px-6">
           <span className="flex items-center gap-2 text-lg font-bold">
             <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="size-7" />
-            {APP_NAME}
+            <span className="max-sm:sr-only">{APP_NAME}</span>
           </span>
+          <MainNav current={section} />
           <UserMenu />
         </div>
         <div role="status">
@@ -92,9 +121,11 @@ export function App() {
         </div>
       </header>
       <main className="mx-auto max-w-6xl pb-40 md:px-6">
-        <AddLink />
-        <NowPlaying />
-        <Queue />
+        {/* Stays in place on other pages, so a download in progress isn't forgotten. */}
+        <div hidden={section !== 'home'}>
+          <AddLink />
+        </div>
+        {section === 'home' ? content : <div className="py-6 max-md:px-2">{content}</div>}
       </main>
       <PlayerBar />
       <Toasts />

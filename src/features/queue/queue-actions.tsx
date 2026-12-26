@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query';
 import { ListX, Save, Shuffle, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { call } from '../../api/client';
-import { Dialog } from '../../components/dialog';
+import { Dialog, fieldClass } from '../../components/dialog';
 import { IconButton } from '../../components/icon-button';
 import { showToast } from '../../components/toasts';
 import { t } from '../../i18n';
@@ -37,7 +37,7 @@ export function QueueActions({ hasCurrent }: { hasCurrent: boolean }) {
               pattern=".*\S.*"
               autoFocus
               autoComplete="off"
-              className="mt-1 block h-11 w-full rounded-lg border border-line bg-canvas px-3 text-base"
+              className={fieldClass}
             />
           </label>
         </Dialog>
