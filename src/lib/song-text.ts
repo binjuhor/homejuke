@@ -13,9 +13,12 @@ export function unnamedNctSong(song: CurrentSong | undefined): string | null {
 export function songTitle(song: CurrentSong): string {
   // myMPD uses the address as the title until a stream has been played once.
   if (NCT_STREAM.test(song.Title ?? '')) return t.queue.nctSong;
-  return song.Title || song.uri?.split('/').pop() || '';
+  return song.Title || song.webradio?.Name || song.uri?.split('/').pop() || '';
 }
 
 export function songArtist(song: CurrentSong): string {
-  return song.Artist?.join(', ') ?? '';
+  const artist = song.Artist?.join(', ') ?? '';
+  const station = song.webradio?.Name;
+  // Radio titles often hold the artist too, so name the station instead of leaving a gap.
+  return artist || (station && station !== song.Title && song.Title ? station : '');
 }

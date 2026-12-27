@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import { call } from './client';
-import type { PlayerState, TimedPlayerState } from './types';
+import type { PlayerState, SettingValues, TimedPlayerState } from './types';
 
 const QUEUE_PAGE_SIZE = 100;
 
@@ -37,10 +37,30 @@ export const optionsQuery = queryOptions({
 export const serverInfoQuery = queryOptions({
   queryKey: ['server-info'],
   queryFn: async () => {
-    const { triggerEvents = {}, scriptsUri, scriptsImportUri, partition } = await call('SETTINGS_GET');
-    return { triggerEvents, scriptsUri, scriptsImportUri, presets: partition.presets ?? [] };
+    const { triggerEvents = {}, scriptsUri, scriptsImportUri, partition, features, tagList = [] } = await call('SETTINGS_GET');
+    return {
+      triggerEvents,
+      scriptsUri,
+      scriptsImportUri,
+      presets: partition.presets ?? [],
+      hasStickers: features?.featStickers ?? false,
+      /** Whether myMPD can read the music folder itself. */
+      hasFolder: features?.featLibrary ?? false,
+      tags: tagList,
+    };
   },
   staleTime: 60_000,
+});
+
+/** Everything on the settings pages. Always read again, so a form starts from what is on the server now. */
+export const settingsQuery = queryOptions({
+  queryKey: ['settings'],
+  queryFn: async () => {
+    const settings = (await call('SETTINGS_GET')) as unknown as Record<string, unknown>;
+    return { ...settings, ...(settings.partition as object) } as SettingValues & { presets?: string[] };
+  },
+  staleTime: 0,
+  gcTime: 0,
 });
 
 export const queueQuery = infiniteQueryOptions({

@@ -1,7 +1,8 @@
-import { Heart, ListMusic } from 'lucide-react';
+import { Heart, Info, ListMusic } from 'lucide-react';
 import { useState } from 'react';
 import { IconButton } from '../../components/icon-button';
 import { t } from '../../i18n';
+import { PageLink, pathTo } from '../../lib/router';
 import { AddToPlaylist } from '../playlists/add-to-playlist';
 import { useFavourite } from './use-favourites';
 
@@ -39,5 +40,20 @@ export function PlaylistButton({ uri, title, className = 'text-muted' }: Props) 
       />
       {open && <AddToPlaylist uri={uri} title={title} onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+/** Link to details and lyrics. Streams have none. */
+export function DetailsLink({ uri, title, className = 'text-muted hover:text-ink' }: Props) {
+  if (uri.includes('://')) return null;
+  return (
+    <PageLink
+      href={pathTo('song', uri)}
+      aria-label={t.songDetails.open(title)}
+      title={t.songDetails.open(title)}
+      className={`grid size-11 shrink-0 place-items-center rounded-full ${className}`}
+    >
+      <Info size={18} aria-hidden />
+    </PageLink>
   );
 }

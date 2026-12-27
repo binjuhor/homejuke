@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink, LogOut, Menu } from 'lucide-react';
+import { ExternalLink, LogOut, Menu, Settings } from 'lucide-react';
 import { useState } from 'react';
 import { accountQuery } from '../api/account';
 import { CLASSIC_URL, LOGOUT_URL } from '../config';
 import { t } from '../i18n';
+import { PageLink, pathTo } from '../lib/router';
 import { applyTheme, savedTheme, THEMES } from '../lib/theme';
 import { IconButton } from './icon-button';
 
@@ -44,6 +45,13 @@ export function UserMenu() {
             ))}
           </div>
         </fieldset>
+        <PageLink
+          href={pathTo('settings')}
+          className={itemClass}
+          onClick={() => document.getElementById('user-menu')?.hidePopover()}
+        >
+          <Settings size={18} aria-hidden /> {t.settings.title}
+        </PageLink>
         <a href={CLASSIC_URL} className={itemClass}>
           <ExternalLink size={18} aria-hidden /> {t.menu.classic}
         </a>

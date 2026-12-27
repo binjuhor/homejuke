@@ -56,8 +56,9 @@ export function Dialog({ title, confirmLabel, onConfirm, onClose, children }: Pr
             {t.common.cancel}
           </button>
           <button
-            disabled={busy}
-            className="h-10 rounded-full bg-accent px-5 text-sm font-semibold text-on-accent disabled:opacity-50"
+            // A disabled button would lose the keyboard focus.
+            aria-disabled={busy}
+            className="h-10 rounded-full bg-accent px-5 text-sm font-semibold text-on-accent aria-disabled:opacity-50"
           >
             {confirmLabel}
           </button>

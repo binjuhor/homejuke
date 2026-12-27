@@ -1,11 +1,8 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
 import { SIGNING_KEY } from '../src/features/scripts/signature';
+import { api } from './api';
 
-const api = async (page: Page, method: string, params: object = {}) => {
-  const data = { jsonrpc: '2.0', id: 1, method: `MYMPD_API_${method}`, params };
-  return (await (await page.request.post('/api/default', { data })).json()) as { result?: any; error?: any };
-};
 const paging = { offset: 0, limit: 100 };
 const list = async (page: Page, method: string) => (await api(page, method, paging)).result.data as any[];
 const everyDay = Array(7).fill(true);
@@ -122,6 +119,7 @@ test('refuses input names that myMPD would drop at its next start', async ({ pag
   await page.getByRole('button', { name: 'Add trigger' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name', { exact: true }).fill('Greets');
+  await dialog.getByLabel('When').selectOption('A song is skipped');
   await dialog.getByLabel('Run this script').selectOption('Made here');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.getByRole('alert')).toContainText('can’t use the input “Your name”');

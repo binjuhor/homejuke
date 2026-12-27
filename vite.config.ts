@@ -9,6 +9,7 @@ const gatewayPaths = ['/api', '/albumart', '/playlistart', '/assets', '/nct-info
 
 export default defineConfig({
   base: '/app/',
+  define: { __APP_VERSION__: JSON.stringify(process.env.npm_package_version ?? 'dev') },
   plugins: [react(), tailwindcss()],
   // Inlined assets would need a looser content security policy.
   build: { assetsInlineLimit: 0 },

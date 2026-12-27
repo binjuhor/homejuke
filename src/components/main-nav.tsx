@@ -1,4 +1,4 @@
-import { House, Library, Search, SquareTerminal } from 'lucide-react';
+import { House, Library, Radio, Search, SquareTerminal } from 'lucide-react';
 import { t } from '../i18n';
 import { PageLink, pathTo } from '../lib/router';
 
@@ -6,12 +6,13 @@ const LINKS = [
   { page: 'home', href: '#/', icon: House },
   { page: 'search', href: pathTo('search'), icon: Search },
   { page: 'library', href: pathTo('library', 'playlists'), icon: Library },
+  { page: 'radio', href: pathTo('radio'), icon: Radio },
   { page: 'scripts', href: pathTo('scripts'), icon: SquareTerminal },
 ] as const;
 
 export type MainPage = (typeof LINKS)[number]['page'];
 
-export function MainNav({ current }: { current: MainPage }) {
+export function MainNav({ current }: { current: MainPage | 'settings' }) {
   return (
     <nav aria-label={t.nav.label} className="flex gap-1">
       {LINKS.map(({ page, href, icon: Icon }) => (

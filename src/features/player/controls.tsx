@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward } from 'lucide-react';
 import { call } from '../../api/client';
 import { optionsQuery, playerStateQuery } from '../../api/queries';
-import type { PlayerOptions, PlayState } from '../../api/types';
+import type { PlayerOptions, PlayState, SettingValues } from '../../api/types';
 import { IconButton } from '../../components/icon-button';
 import { t } from '../../i18n';
 
@@ -50,7 +50,7 @@ export function repeatMode({ repeat, single = '0' }: PlayerOptions): RepeatMode 
   return single === '0' ? 'all' : 'one';
 }
 
-const nextRepeat: Record<RepeatMode, Pick<PlayerOptions, 'repeat' | 'single'>> = {
+const nextRepeat: Record<RepeatMode, SettingValues> = {
   off: { repeat: true, single: '0' },
   all: { repeat: true, single: '1' },
   one: { repeat: false, single: '0' },
@@ -60,7 +60,7 @@ export function ModeButtons() {
   const client = useQueryClient();
   const { data: options } = useQuery(optionsQuery);
   const change = useMutation({
-    mutationFn: (changes: Pick<PlayerOptions, 'random' | 'repeat' | 'single'>) => call('PLAYER_OPTIONS_SET', changes),
+    mutationFn: (changes: SettingValues) => call('PLAYER_OPTIONS_SET', changes),
     onSuccess: () => client.invalidateQueries({ queryKey: optionsQuery.queryKey }),
   });
   const ready = options?.mpdConnected ?? false;

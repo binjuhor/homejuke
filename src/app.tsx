@@ -20,10 +20,13 @@ import { NowPlaying } from './features/player/now-playing';
 import { PlayerBar } from './features/player/player-bar';
 import { PlaylistPage } from './features/playlists/playlist-page';
 import { Queue } from './features/queue/queue';
+import { RadioPage } from './features/radio/radio-page';
 import { ScriptForm } from './features/scripts/script-form';
 import { ImportListPage, ImportScriptPage } from './features/scripts/import-pages';
 import { EditScriptPage, NewScriptPage } from './features/scripts/script-editor';
 import { ScriptsPage } from './features/scripts/scripts-page';
+import { SettingsPage } from './features/settings/settings-page';
+import { SongPage } from './features/song-details/song-page';
 import { useNamedSong } from './features/songs/use-named-song';
 import { t } from './i18n';
 import { parsePath, useHash } from './lib/router';
@@ -101,9 +104,12 @@ function scriptPage(page: 'scripts' | 'script', first?: string, second?: string)
   return editor ? <AdminOnly>{editor}</AdminOnly> : <ScriptsPage tab={first} />;
 }
 
-function pageFor([page, first, second]: string[]): { section: MainPage; content: ReactNode } {
+function pageFor([page, first, second]: string[]): { section: MainPage | 'settings'; content: ReactNode } {
   if (page === 'search') return { section: 'search', content: <SearchPage text={first ?? ''} /> };
   if (page === 'scripts' || page === 'script') return { section: 'scripts', content: scriptPage(page, first, second) };
+  if (page === 'radio') return { section: 'radio', content: <RadioPage tab={first} /> };
+  if (page === 'settings') return { section: 'settings', content: <SettingsPage tab={first} /> };
+  if (page === 'song' && first) return { section: 'library', content: <SongPage key={first} uri={first} /> };
   if (page === 'library') return { section: 'library', content: <LibraryPage tab={first} /> };
   if (page === 'album' && first) return { section: 'library', content: <AlbumPage key={first} id={first} /> };
   if (page === 'folder' && first) return { section: 'library', content: <FolderPage key={first} path={first} /> };

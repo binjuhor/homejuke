@@ -9,7 +9,7 @@ import { showToast } from '../../components/toasts';
 import { t } from '../../i18n';
 import { formatTime } from '../../lib/format-time';
 import { songArtist, songTitle } from '../../lib/song-text';
-import { FavouriteButton, PlaylistButton } from './song-buttons';
+import { DetailsLink, FavouriteButton, PlaylistButton } from './song-buttons';
 import { useNamedSong } from './use-named-song';
 
 interface Props {
@@ -49,6 +49,7 @@ export function SongRow({ song: listed, action }: Props) {
         <FavouriteButton uri={song.uri} title={title} />
         <IconButton icon={ListPlus} size={18} label={t.song.queue(title)} onClick={() => add.mutate(false)} />
         <PlaylistButton uri={song.uri} title={title} />
+        <DetailsLink uri={song.uri} title={title} className="hover:text-ink max-sm:hidden" />
         {action?.(title)}
       </div>
     </li>

@@ -46,6 +46,7 @@ function isSame(known: TimedPlayerState, state: PlayerState): boolean {
     known.queueVersion === state.queueVersion &&
     known.volume === state.volume &&
     known.totalTime === state.totalTime &&
+    known.lastJukeboxError === state.lastJukeboxError &&
     Math.abs(elapsedAt(known, Date.now()) - state.elapsedTime) < 2
   );
 }
@@ -81,6 +82,8 @@ export function applyEvent(client: QueryClient, { method, params }: SocketEvent)
     }
     case 'update_options':
       void refetch(client, optionsQuery.queryKey);
+      // The jukebox turns itself off when it runs out of songs.
+      void refetch(client, ['jukebox']);
       break;
     case 'update_stored_playlist':
       for (const key of ['playlists', 'playlist-songs']) void refetch(client, [key]);
@@ -93,6 +96,12 @@ export function applyEvent(client: QueryClient, { method, params }: SocketEvent)
       break;
     case 'update_last_played':
       void refetch(client, ['recent']);
+      break;
+    case 'update_outputs':
+      void refetch(client, ['outputs']);
+      break;
+    case 'update_jukebox':
+      void refetch(client, ['jukebox']);
       break;
     case 'update_home':
       void refetch(client, ['home']);
