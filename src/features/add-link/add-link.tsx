@@ -7,6 +7,7 @@ import { IconButton } from '../../components/icon-button';
 import { showToast } from '../../components/toasts';
 import { t } from '../../i18n';
 import { type LinkProblem, parseLink, type Provider } from './parse-link';
+import { useLinkServices } from './use-link-services';
 
 const SLOW_MS = 3 * 60_000;
 
@@ -18,6 +19,7 @@ function runScript(provider: Provider, url: string, play: boolean): Promise<unkn
 }
 
 export function AddLink() {
+  const services = useLinkServices();
   const [text, setText] = useState('');
   const [problem, setProblem] = useState<LinkProblem | null>(null);
   const [working, setWorking] = useState<Provider | null>(null);
@@ -57,6 +59,11 @@ export function AddLink() {
       input.current?.focus();
       return;
     }
+    if (!services.includes(link.provider)) {
+      setProblem('unsupported');
+      input.current?.focus();
+      return;
+    }
     start.mutate({ ...link, play: button?.value !== 'queue' });
   }
 
@@ -70,6 +77,7 @@ export function AddLink() {
     input.current?.focus();
   }
 
+  if (services.length === 0) return null;
   const status = working ? t.addLink.working[working] : problem ? t.addLink.problems[problem] : '';
   const buttonClass =
     'flex h-10 shrink-0 items-center justify-center gap-2 rounded-full px-4 text-sm font-semibold whitespace-nowrap disabled:opacity-50 max-sm:flex-1';
@@ -86,7 +94,7 @@ export function AddLink() {
             aria-label={t.addLink.label}
             aria-describedby="add-link-status"
             aria-invalid={problem !== null}
-            placeholder={t.addLink.placeholder}
+            placeholder={t.addLink.placeholder(services.map((service) => t.addLink.services[service]))}
             value={text}
             readOnly={working !== null}
             onChange={(event) => {

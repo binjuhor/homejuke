@@ -47,7 +47,8 @@ export const en = {
   },
   addLink: {
     label: 'Add music by link',
-    placeholder: 'Paste a NhacCuaTui or YouTube link',
+    services: { nct: 'NhacCuaTui', youtube: 'YouTube' },
+    placeholder: (services: string[]) => `Paste a ${services.join(' or ')} link`,
     paste: 'Paste',
     play: 'Play now',
     queue: 'Add to queue',
@@ -58,7 +59,7 @@ export const en = {
     slow: 'This is taking longer than usual. It will show up in the queue when it’s done.',
     problems: {
       notLink: 'That doesn’t look like a link.',
-      unsupported: 'Only NhacCuaTui and YouTube links work here.',
+      unsupported: 'Links from this site don’t work here.',
       notVideo: 'That YouTube link isn’t a single video. Playlists and channels aren’t supported yet.',
       notNctMusic: 'That NhacCuaTui link isn’t a song or a playlist.',
     },
@@ -68,7 +69,8 @@ export const en = {
     title: 'Up next',
     count: (songs: number) => (songs === 1 ? '1 song' : `${songs} songs`),
     empty: 'The queue is empty',
-    emptyHint: 'Paste a link above to add music.',
+    emptyHint: 'Add music from the library, the radio or a search.',
+    emptyHintLink: 'Paste a link above, or add music from the library, the radio or a search.',
     playSong: (title: string) => `Play ${title}`,
     playNext: (title: string) => `Play ${title} next`,
     remove: (title: string) => `Remove ${title} from the queue`,
@@ -563,6 +565,8 @@ export const en = {
     about: {
       intro: (name: string) => `${name} plays the music on your own machine, from any browser at home.`,
       protocol: 'MPD protocol',
+      unofficial: (name: string) =>
+        `${name} is an independent project. It is not connected to MPD, myMPD, WebradioDB, YouTube or NhacCuaTui.`,
       thanks: 'Built on',
       mpd: 'plays the music',
       mympd: 'connects the player, runs scripts, timers and smart playlists',

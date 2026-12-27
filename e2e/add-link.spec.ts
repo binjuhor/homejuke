@@ -42,7 +42,7 @@ test('plays an NCT song when submitted with Enter', async ({ page }) => {
 test('explains links it cannot use and keeps them', async ({ page }) => {
   await field(page).fill('https://example.com/song/x');
   await page.getByRole('button', { name: 'Play now' }).click();
-  await expect(page.getByText('Only NhacCuaTui and YouTube links work here.')).toBeVisible();
+  await expect(page.getByText('Links from this site don’t work here.')).toBeVisible();
 
   await field(page).fill('https://www.nct.vn/song/missing');
   await page.getByRole('button', { name: 'Play now' }).click();
@@ -53,6 +53,26 @@ test('explains links it cannot use and keeps them', async ({ page }) => {
   await page.getByRole('button', { name: 'Play now' }).click();
   await expect(page.getByText(/^YouTube download failed. .*Video unavailable/)).toBeVisible();
   await expect(heading(page)).toHaveText('Second Song');
+});
+
+test('offers only the services that are installed', async ({ page }) => {
+  let installed = ['PlayYouTube', 'Other'];
+  await page.route('**/api/default', async (route) => {
+    if (!route.request().postData()?.includes('MYMPD_API_SCRIPT_LIST')) return route.fallback();
+    const response = await route.fetch();
+    const reply = await response.json();
+    reply.result.data = installed.map((name) => ({ name, metadata: { order: 1, arguments: [] } }));
+    await route.fulfill({ response, json: reply });
+  });
+  await page.reload();
+  await expect(field(page)).toHaveAttribute('placeholder', 'Paste a YouTube link');
+  await field(page).fill('https://www.nct.vn/song/abc');
+  await page.getByRole('button', { name: 'Play now' }).click();
+  await expect(page.getByText('Links from this site don’t work here.')).toBeVisible();
+
+  installed = ['Other'];
+  await page.reload();
+  await expect(field(page)).toHaveCount(0);
 });
 
 // The page checks links too, so call the script the way an attacker would.

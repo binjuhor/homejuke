@@ -1,0 +1,6 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public key of the myMPD project, which looks like a secret"
+paths = ['''^src/features/scripts/signature\.ts$''']

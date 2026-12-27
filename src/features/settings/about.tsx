@@ -24,6 +24,7 @@ export function About() {
           [text.protocol, stats?.mpdProtocolVersion ?? '…'],
         ]}
       />
+      <p className="mb-6 text-sm text-muted">{text.unofficial(APP_NAME)}</p>
       <h2 className="mb-3 text-lg font-semibold">{text.thanks}</h2>
       <ul className="flex flex-col gap-2 text-sm">
         {PROJECTS.map(([name, href, what]) => (

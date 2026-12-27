@@ -15,11 +15,13 @@ import { optionsQuery, playerStateQuery, queueQuery } from '../../api/queries';
 import { LoadMore } from '../../components/load-more';
 import { t } from '../../i18n';
 import { songTitle } from '../../lib/song-text';
+import { useLinkServices } from '../add-link/use-link-services';
 import { QueueActions } from './queue-actions';
 import { QueueRow } from './queue-row';
 import { queueSongs, useMoveSong } from './use-queue';
 
 export function Queue() {
+  const linkServices = useLinkServices();
   const { data: state } = useQuery(playerStateQuery);
   const { data: options } = useQuery(optionsQuery);
   const queue = useInfiniteQuery(queueQuery);
@@ -71,7 +73,7 @@ export function Queue() {
       {queue.isSuccess && total === 0 && (
         <div className="rounded-xl border border-dashed border-line px-6 py-12 text-center">
           <p className="font-medium">{t.queue.empty}</p>
-          <p className="mt-1 text-sm text-muted">{t.queue.emptyHint}</p>
+          <p className="mt-1 text-sm text-muted">{linkServices.length > 0 ? t.queue.emptyHintLink : t.queue.emptyHint}</p>
         </div>
       )}
       <DndContext
