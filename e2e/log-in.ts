@@ -1,15 +1,22 @@
 import { type APIRequestContext, type FullConfig, request } from '@playwright/test';
 
 export const account = { username: 'tester', password: 'test-password' };
+/** Has no admin rights. */
+export const guest = { username: 'guest', password: 'test-password' };
 
-/** Logs in once and shares the session, because the gateway limits login attempts. */
+const OUTPUT = process.env.HOMEJUKE_E2E_OUTPUT ?? 'test-results';
+export const sessionOf = ({ username }: { username: string }) => `${OUTPUT}/session-${username}.json`;
+
+/** Logs in once and shares the sessions, because the gateway limits login attempts. */
 export default async function logIn(config: FullConfig): Promise<void> {
-  const context = await request.newContext({ baseURL: config.projects[0]!.use.baseURL });
-  const response = await context.post('/login', { form: account, maxRedirects: 0 });
-  if (response.status() !== 303) throw new Error(`Test login failed: HTTP ${response.status()}`);
-  await waitForPlayer(context);
-  await context.storageState({ path: 'test-results/session.json' });
-  await context.dispose();
+  for (const person of [account, guest]) {
+    const context = await request.newContext({ baseURL: config.projects[0]!.use.baseURL });
+    const response = await context.post('/login', { form: person, maxRedirects: 0 });
+    if (response.status() !== 303) throw new Error(`Test login failed: HTTP ${response.status()}`);
+    await waitForPlayer(context);
+    await context.storageState({ path: sessionOf(person) });
+    await context.dispose();
+  }
 }
 
 /** A stack that has just started accepts logins before its player is connected. */

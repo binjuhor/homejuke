@@ -48,7 +48,12 @@ export interface PlayerOptions {
 }
 
 export interface Settings {
-  partition: PlayerOptions;
+  partition: PlayerOptions & { presets?: string[] };
+  /** Event names and the numbers that stand for them. Missing while MPD is disconnected. */
+  triggerEvents?: Record<string, number>;
+  /** Web page and download address of the official script collection. */
+  scriptsUri: string;
+  scriptsImportUri: string;
 }
 
 /** Text with %{name} placeholders, filled from data. */
@@ -98,7 +103,52 @@ export interface PlayedSong extends Song {
 export interface Script {
   name: string;
   /** `arguments` describe the inputs, such as "Room|select;Kitchen;Bath". */
-  metadata: { order: number; arguments?: string[] };
+  metadata: ScriptMetadata;
+}
+
+/** Scripts copied in by hand may only have an order. */
+export interface ScriptMetadata {
+  /** 0 hides the script from classic myMPD's menu. */
+  order: number;
+  arguments?: string[];
+  /** Where an imported script comes from. Empty and 0 for scripts written here. */
+  file?: string;
+  version?: number;
+}
+
+export interface ScriptVariable {
+  key: string;
+  value: string;
+}
+
+export interface Trigger {
+  /** Position in the list, so it changes when other triggers do. */
+  id: number;
+  name: string;
+  event: number;
+  partition: string;
+  script: string;
+  arguments: Record<string, string>;
+}
+
+export interface Timer {
+  /** 0 for a new timer. */
+  timerid: number;
+  name: string;
+  enabled: boolean;
+  /** Seconds between runs. 0 runs once and turns the timer off, -1 runs once and deletes it. */
+  interval: number;
+  startHour: number;
+  startMinute: number;
+  /** Monday first. */
+  weekdays: boolean[];
+  action: string;
+  /** "startplay", "stopplay" or the name of a script. */
+  subaction: string;
+  volume: number;
+  playlist: string;
+  preset: string;
+  arguments: Record<string, string>;
 }
 
 /** One tile of myMPD's home screen. Widgets have no command. */
@@ -107,6 +157,12 @@ export interface HomeIcon {
   name: string;
   cmd?: string;
   options?: string[];
+  /** Widgets only. */
+  size?: string;
+  refresh?: number;
+  script?: string;
+  arguments?: Record<string, string>;
+  uri?: string;
 }
 
 export type BrowseTag = 'Artist' | 'Genre';
@@ -210,6 +266,36 @@ export interface Methods {
   HOME_ICON_RM: { params: { pos: number }; result: unknown };
   /** Moves an icon in front of the one now at `to`. */
   HOME_ICON_MOVE: { params: { from: number; to: number }; result: unknown };
+  HOME_WIDGET_SCRIPT_SAVE: {
+    params: {
+      replace: boolean;
+      oldpos: number;
+      name: string;
+      size: string;
+      refresh: number;
+      script: string;
+      arguments: Record<string, string>;
+    };
+    result: unknown;
+  };
+  SCRIPT_GET: { params: { script: string }; result: { script: string; metadata: ScriptMetadata; content: string } };
+  /** Replaces any script that already has this name. */
+  SCRIPT_SAVE: {
+    params: { script: string; oldscript: string; content: string } & Required<ScriptMetadata>;
+    result: unknown;
+  };
+  SCRIPT_VALIDATE: { params: { script: string; content: string }; result: unknown };
+  SCRIPT_RM: { params: { script: string }; result: unknown };
+  SCRIPT_VAR_LIST: { params: PageParams; result: Page<ScriptVariable> };
+  SCRIPT_VAR_SET: { params: ScriptVariable; result: unknown };
+  SCRIPT_VAR_DELETE: { params: { key: string }; result: unknown };
+  TRIGGER_LIST: { params: PageParams; result: { data: Trigger[] } };
+  /** An id of -1 adds a trigger. */
+  TRIGGER_SAVE: { params: Trigger; result: unknown };
+  TRIGGER_RM: { params: { id: number }; result: unknown };
+  TIMER_LIST: { params: PageParams; result: { data: Timer[] } };
+  TIMER_SAVE: { params: Timer; result: unknown };
+  TIMER_RM: { params: { timerid: number }; result: unknown };
   SCRIPT_LIST: { params: PageParams & { all: boolean }; result: { data: Script[] } };
   /** Only starts the script. Its outcome arrives as a "notify" event. */
   SCRIPT_EXECUTE: { params: { script: string; arguments: Record<string, string> }; result: unknown };

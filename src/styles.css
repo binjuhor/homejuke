@@ -95,3 +95,10 @@
 .song-gradient {
   background: linear-gradient(135deg, hsl(var(--hue) 55% 42%), hsl(calc(var(--hue) + 55) 50% 26%));
 }
+
+/* Tables from widget scripts, whose own class names aren't used. */
+.widget th,
+.widget td {
+  padding: 0.25rem 0.75rem;
+  text-align: left;
+}

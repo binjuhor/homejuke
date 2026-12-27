@@ -4,6 +4,7 @@ import { call } from './api/client';
 import { applyEvent, refreshAll, syncAll, syncState } from './api/live-updates';
 import { currentSongQuery, optionsQuery, playerStateQuery } from './api/queries';
 import { openSocket } from './api/socket';
+import { AdminOnly } from './components/admin-only';
 import { ErrorBoundary } from './components/error-boundary';
 import { MainNav, type MainPage } from './components/main-nav';
 import { Toasts } from './components/toasts';
@@ -11,6 +12,7 @@ import { UserMenu } from './components/user-menu';
 import { APP_NAME } from './config';
 import { AddLink } from './features/add-link/add-link';
 import { Shortcuts } from './features/home/shortcuts';
+import { Widgets } from './features/home/widgets';
 import { AlbumPage, FolderPage, TagPage } from './features/library/detail-pages';
 import { LibraryPage } from './features/library/library-page';
 import { SearchPage } from './features/library/search-page';
@@ -19,6 +21,8 @@ import { PlayerBar } from './features/player/player-bar';
 import { PlaylistPage } from './features/playlists/playlist-page';
 import { Queue } from './features/queue/queue';
 import { ScriptForm } from './features/scripts/script-form';
+import { ImportListPage, ImportScriptPage } from './features/scripts/import-pages';
+import { EditScriptPage, NewScriptPage } from './features/scripts/script-editor';
 import { ScriptsPage } from './features/scripts/scripts-page';
 import { useNamedSong } from './features/songs/use-named-song';
 import { t } from './i18n';
@@ -83,14 +87,23 @@ function Home() {
     <>
       <Shortcuts />
       <NowPlaying />
+      <Widgets />
       <Queue />
     </>
   );
 }
 
+function scriptPage(page: 'scripts' | 'script', first?: string, second?: string): ReactNode {
+  let editor: ReactNode;
+  if (page === 'script' && first) editor = <EditScriptPage key={first} name={first} />;
+  else if (first === 'new') editor = <NewScriptPage />;
+  else if (first === 'import') editor = second ? <ImportScriptPage key={second} file={second} /> : <ImportListPage />;
+  return editor ? <AdminOnly>{editor}</AdminOnly> : <ScriptsPage tab={first} />;
+}
+
 function pageFor([page, first, second]: string[]): { section: MainPage; content: ReactNode } {
   if (page === 'search') return { section: 'search', content: <SearchPage text={first ?? ''} /> };
-  if (page === 'scripts') return { section: 'scripts', content: <ScriptsPage /> };
+  if (page === 'scripts' || page === 'script') return { section: 'scripts', content: scriptPage(page, first, second) };
   if (page === 'library') return { section: 'library', content: <LibraryPage tab={first} /> };
   if (page === 'album' && first) return { section: 'library', content: <AlbumPage key={first} id={first} /> };
   if (page === 'folder' && first) return { section: 'library', content: <FolderPage key={first} path={first} /> };

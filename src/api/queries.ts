@@ -33,6 +33,16 @@ export const optionsQuery = queryOptions({
   staleTime: Infinity,
 });
 
+/** Parts of the settings that only change when myMPD is updated or set up differently. */
+export const serverInfoQuery = queryOptions({
+  queryKey: ['server-info'],
+  queryFn: async () => {
+    const { triggerEvents = {}, scriptsUri, scriptsImportUri, partition } = await call('SETTINGS_GET');
+    return { triggerEvents, scriptsUri, scriptsImportUri, presets: partition.presets ?? [] };
+  },
+  staleTime: 60_000,
+});
+
 export const queueQuery = infiniteQueryOptions({
   queryKey: ['queue'],
   queryFn: ({ pageParam }) =>

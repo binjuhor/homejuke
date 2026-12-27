@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pin } from 'lucide-react';
+import { useIsAdmin } from '../../api/account';
 import { call } from '../../api/client';
 import { IconButton } from '../../components/icon-button';
 import { showToast } from '../../components/toasts';
@@ -12,9 +13,10 @@ interface Props {
   options: string[];
 }
 
-/** Adds a shortcut to the home page. Hidden once it is there. */
+/** Adds a shortcut to the home page. Hidden once it is there, and from people who can't change the page. */
 export function PinButton({ name, cmd, options }: Props) {
   const client = useQueryClient();
+  const isAdmin = useIsAdmin();
   const { data: icons } = useQuery(homeIconsQuery);
   const pin = useMutation({
     mutationFn: () =>
@@ -39,7 +41,7 @@ export function PinButton({ name, cmd, options }: Props) {
       ? icon.cmd === cmd && icon.options?.[0] === options[0]
       : icon.cmd?.endsWith('Queue') && icon.options?.join('\n') === options.join('\n'),
   );
-  if (!icons || pinned) return null;
+  if (!isAdmin || !icons || pinned) return null;
   return (
     <IconButton
       icon={Pin}

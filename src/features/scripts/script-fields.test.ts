@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { actionOf } from '../home/home-icons';
-import { collectAnswers, parseArgument, parseDialogField } from './script-fields';
+import { collectAnswers, isChosen, parseArgument, parseDialogField, withAnswers } from './script-fields';
 
 it('reads every kind of script input', () => {
   expect(parseArgument('NctLink')).toEqual({ type: 'text', name: 'NctLink', value: '' });
@@ -33,6 +33,22 @@ it('collects answers as strings', () => {
   expect(collectAnswers(fields, form)).toEqual({ Name: 'x', Days: 'Mon;;Wed', Loud: 'false' });
 });
 
+it('fills in saved answers', () => {
+  const fields = ['Name', 'Loud|checkbox', 'Days|list;Mon;Tue;Wed', 'New'].map(parseArgument);
+  const [name, loud, days, added] = withAnswers(fields, { Name: 'x', Loud: 'true', Days: 'Mon;;Wed', Old: 'y' });
+  expect(name).toMatchObject({ value: 'x' });
+  expect(loud).toMatchObject({ checked: true });
+  expect(['Mon', 'Tue', 'Wed'].filter((day) => isChosen(days as { type: string; value: string }, day))).toEqual(['Mon', 'Wed']);
+  expect(added).toEqual(parseArgument('New'));
+});
+
+it('keeps answers apart from other fields in the same form', () => {
+  const form = new FormData();
+  form.append('name', 'Timer');
+  form.append('answer name', 'Answer');
+  expect(collectAnswers([parseArgument('name')], form, 'answer ')).toEqual({ name: 'Answer' });
+});
+
 const icon = (cmd: string, ...options: string[]) => ({ type: 'icon', name: 'x', cmd, options });
 
 it('understands shortcuts made in classic myMPD', () => {
@@ -50,4 +66,9 @@ it('understands shortcuts made in classic myMPD', () => {
 it('never links to anything but web pages', () => {
   expect(actionOf(icon('openExternalLink', 'https://example.com', 'true')).kind).toBe('link');
   expect(actionOf(icon('openExternalLink', 'javascript:alert(1)')).kind).toBe('classic');
+});
+
+it('keeps a saved choice that the script no longer offers', () => {
+  const [field] = withAnswers([parseArgument('Room|select;Kitchen;Bath')], { Room: 'Attic' });
+  expect(field).toMatchObject({ value: 'Attic', choices: [{ value: 'Attic' }, { value: 'Kitchen' }, { value: 'Bath' }] });
 });

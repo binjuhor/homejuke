@@ -8,6 +8,7 @@ import { QueryStatus } from '../../components/query-status';
 import { t } from '../../i18n';
 import { equals } from '../../lib/mpd-expression';
 import { PageLink, pathTo } from '../../lib/router';
+import { PinButton } from '../home/pin-button';
 import { SongRow } from '../songs/song-row';
 import { CollectionHeader } from './collection-header';
 import { AlbumGrid, FolderList } from './library-page';
@@ -23,7 +24,13 @@ export function AlbumPage({ id }: { id: string }) {
           subtitle={[album.data.AlbumArtist?.join(', '), t.queue.count(songs.length)].filter(Boolean).join(' · ')}
           cover={<Cover uri={songs[0]?.uri} className="size-36 rounded-lg sm:size-48" />}
           add={(play) => call('QUEUE_APPEND_ALBUMS', { albumids: [id], play })}
-        />
+        >
+          <PinButton
+            name={album.data.Album || t.library.unknownAlbum}
+            cmd="appendPlayQueue"
+            options={['album', id]}
+          />
+        </CollectionHeader>
       )}
       <QueryStatus query={album} isEmpty={songs.length === 0} />
       <ul>

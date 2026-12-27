@@ -45,17 +45,38 @@ export function parseDialogField({ name, type, value, displayValue, defaultValue
       }
       return { value: text(entry), label: text(label) || text(entry) };
     });
-    return { type, name, choices, value: text(defaultValue) };
+    // Like classic myMPD, which ignores the default value of lists.
+    return { type, name, choices, value: type === 'list' ? '' : text(defaultValue) };
   }
   if (type === 'checkbox') return { type, name, checked: text(value) === 'true' };
   return { type: isInput(type) ? type : 'text', name, value: text(value) };
 }
 
+/** Fills in answers that were saved earlier. */
+export function withAnswers(fields: ScriptField[], answers: Record<string, string>): ScriptField[] {
+  return fields.map((field) => {
+    const answer = answers[field.name];
+    if (answer === undefined) return field;
+    if (field.type === 'checkbox') return { ...field, checked: answer === 'true' };
+    // Without an answer the script no longer offers, saving the form would quietly pick another one.
+    const isGone =
+      (field.type === 'select' || field.type === 'radio') && !field.choices.some(({ value }) => value === answer);
+    return isGone
+      ? { ...field, value: answer, choices: [{ value: answer, label: answer }, ...field.choices] }
+      : { ...field, value: answer };
+  });
+}
+
+/** Whether a choice is selected at first. Lists can have several, joined like their answers. */
+export function isChosen({ type, value }: { type: string; value: string }, choice: string): boolean {
+  return type === 'list' ? value.split(';;').includes(choice) : value === choice;
+}
+
 /** Answers in the form scripts expect: only strings, with several choices joined by ";;". */
-export function collectAnswers(fields: ScriptField[], form: FormData): Record<string, string> {
+export function collectAnswers(fields: ScriptField[], form: FormData, prefix = ''): Record<string, string> {
   const answers: Record<string, string> = {};
   for (const { name, type } of fields) {
-    const values = form.getAll(name).map(String);
+    const values = form.getAll(prefix + name).map(String);
     if (type === 'checkbox') answers[name] = String(values.length > 0);
     else if (type === 'list') answers[name] = values.join(';;');
     else if (values.length > 0) answers[name] = values.at(-1)!;

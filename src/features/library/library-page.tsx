@@ -5,6 +5,7 @@ import { albumsQuery, folderQuery, playlistsQuery, recentQuery, tagsQuery } from
 import type { BrowseTag } from '../../api/types';
 import { Cover } from '../../components/cover';
 import { LoadMore } from '../../components/load-more';
+import { PageTabs } from '../../components/page-tabs';
 import { QueryStatus } from '../../components/query-status';
 import { FAVOURITES } from '../../config';
 import { t } from '../../i18n';
@@ -152,20 +153,13 @@ export function LibraryPage({ tab: requested }: { tab: string | undefined }) {
   return (
     <>
       <h1 className="px-2 text-2xl font-bold">{t.library.title}</h1>
-      <nav aria-label={t.library.title} className="my-4 flex gap-2 overflow-x-auto px-2 py-1">
-        {TABS.map((name) => (
-          <PageLink
-            key={name}
-            href={pathTo('library', name)}
-            aria-current={name === tab ? 'page' : undefined}
-            className={`shrink-0 rounded-full px-4 py-2 text-sm ${
-              name === tab ? 'bg-ink font-semibold text-canvas' : 'bg-surface'
-            }`}
-          >
-            {t.library.tabs[name]}
-          </PageLink>
-        ))}
-      </nav>
+      <PageTabs
+        label={t.library.title}
+        tabs={TABS}
+        current={tab}
+        names={t.library.tabs}
+        hrefOf={(name) => pathTo('library', name)}
+      />
       {renderTab(tab)}
     </>
   );

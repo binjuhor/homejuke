@@ -1,4 +1,5 @@
 import { type ComponentProps, useSyncExternalStore } from 'react';
+import { savePosition } from './scroll-memory';
 
 // Pages live after the "#", so the server never sees names of folders and playlists.
 
@@ -25,7 +26,10 @@ export function useHash(): string {
 
 export function navigate(href: string, { replace = false } = {}): void {
   if (replace) window.location.replace(href);
-  else window.location.hash = href;
+  else {
+    savePosition();
+    window.location.hash = href;
+  }
 }
 
 /** Link to another page, starting at its top. */
@@ -38,9 +42,11 @@ export function PageLink({ onClick, ...props }: ComponentProps<'a'>) {
         const newTab = event.metaKey || event.ctrlKey || event.shiftKey;
         if (event.defaultPrevented || newTab) return;
         const toTop = () => window.scrollTo(0, 0);
-        // Scrolling before the address changes would make the back button forget the old position.
         if (event.currentTarget.hash === window.location.hash) toTop();
-        else window.addEventListener('hashchange', toTop, { once: true });
+        else {
+          savePosition();
+          window.addEventListener('hashchange', toTop, { once: true });
+        }
       }}
     />
   );
