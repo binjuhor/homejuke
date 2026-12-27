@@ -88,7 +88,10 @@ pub fn tag(song: &Pairs, name: &str) -> Value {
     let value = mpd::get(song, name);
     if name == "Title" && value.is_none() {
         let uri = uri(song);
-        let file = uri.rsplit('/').next().unwrap_or(uri);
+        let file = match is_stream(uri) {
+            true => uri,
+            false => uri.rsplit('/').next().unwrap_or(uri),
+        };
         return json!(mpd::get(song, "Name").unwrap_or(file));
     }
     json!(value.unwrap_or_default())

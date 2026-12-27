@@ -1,4 +1,4 @@
-//! Saved playlists, which MPD keeps. Smart ones are filled by myMPD, so it still renames and deletes them.
+//! Saved playlists, which MPD keeps. Without a data folder, myMPD still renames and deletes the smart ones.
 
 use crate::{
     App,
@@ -6,7 +6,8 @@ use crate::{
     ask_mympd,
     library::total,
     mpd::{self, Command, Error},
-    song,
+    smart, song,
+    store::Kind,
 };
 use serde_json::{Value, json};
 
@@ -15,6 +16,7 @@ const MOST: i64 = 2000;
 
 const UPDATED: Reply = Reply::Done("playlist", "Playlist updated");
 const OK: Reply = Reply::Done("playlist", "ok");
+const RENAMED: Reply = Reply::Done("playlist", "Successfully renamed playlist");
 
 /// These methods give MPD's reason without the technical part.
 fn plainly(error: Error) -> Problem {
@@ -33,8 +35,17 @@ pub fn check_name<'a>(params: &'a Params<'_>, param: &str) -> Result<&'a str, Pr
     Ok(name)
 }
 
-/// The smart playlists, as myMPD describes them. None if it doesn't answer.
+/// The smart playlists. None if myMPD keeps them and doesn't answer.
 async fn smart(app: &App) -> Option<Vec<Value>> {
+    if let Some(automatic) = &app.automatic {
+        let saved = app
+            .library
+            .mpd
+            .one(Command::new("listplaylists"))
+            .await
+            .ok()?;
+        return smart::list(automatic, &mpd::split(&saved, "playlist")).ok();
+    }
     let call = json!({
         "jsonrpc": "2.0", "id": 0, "method": "MYMPD_API_PLAYLIST_LIST",
         "params": {
@@ -139,7 +150,7 @@ async fn content(app: &App, params: &Params<'_>) -> Outcome {
         .arg(format!("{offset}:{}", offset + limit));
     let songs = mpd::split(&app.library.mpd.one(command).await?, "file");
     // Radio stations, which myMPD may know more about.
-    if songs.iter().any(|song| song::is_stream(song::uri(song))) {
+    if app.automatic.is_none() && songs.iter().any(|song| song::is_stream(song::uri(song))) {
         return Ok(Reply::AskMympd);
     }
     let Some(smart) = smart(app).await else {
@@ -215,12 +226,31 @@ async fn rename(app: &App, params: &Params<'_>) -> Outcome {
     if from == to {
         return Err(Problem::new("playlist", "Name does not change"));
     }
+    let command = Command::new("rename").arg(from).arg(to);
+    if let Some(automatic) = &app.automatic {
+        if automatic.store.get(Kind::SmartPlaylist, to)?.is_some() {
+            return Err(Problem::new("playlist", "Playlist exists already"));
+        }
+        let rule = automatic.store.get(Kind::SmartPlaylist, from)?;
+        match app.library.mpd.one(command).await {
+            // It has a rule, but no songs yet.
+            Err(Error::Refused { message, .. })
+                if rule.is_some() && message == "No such playlist" => {}
+            result => {
+                result?;
+            }
+        }
+        if let Some(rule) = rule {
+            let store = &automatic.store;
+            store.replace(Kind::SmartPlaylist, Some(from), &[(to, &rule)])?;
+        }
+        return Ok(RENAMED);
+    }
     if any_smart(app, &[from, to]).await {
         return Ok(Reply::AskMympd);
     }
-    let command = Command::new("rename").arg(from).arg(to);
     app.library.mpd.one(command).await?;
-    Ok(Reply::Done("playlist", "Successfully renamed playlist"))
+    Ok(RENAMED)
 }
 
 async fn remove(app: &App, params: &Params<'_>) -> Outcome {
@@ -229,10 +259,13 @@ async fn remove(app: &App, params: &Params<'_>) -> Outcome {
         return Err(Problem::new("playlist", "No playlists provided"));
     }
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    if any_smart(app, &names).await {
+    if app.automatic.is_none() && any_smart(app, &names).await {
         return Ok(Reply::AskMympd);
     }
     for name in names {
+        if let Some(automatic) = &app.automatic {
+            automatic.store.remove(Kind::SmartPlaylist, name)?;
+        }
         match app.library.mpd.one(Command::new("rm").arg(name)).await {
             // Already gone, perhaps deleted on another device.
             Err(Error::Refused { message, .. }) if message == "No such playlist" => {}

@@ -9,7 +9,10 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::{sync::broadcast, time::sleep};
+use tokio::{
+    sync::{Notify, broadcast},
+    time::sleep,
+};
 
 const RETRY: Duration = Duration::from_secs(1);
 const WATCHED: &str = "playlist player mixer options output";
@@ -38,6 +41,8 @@ pub struct Player {
     pub mpd: Client,
     memory: Mutex<Memory>,
     events: broadcast::Sender<String>,
+    /// Wakes up the jukebox.
+    pub changed: Notify,
 }
 
 fn now() -> i64 {
@@ -76,6 +81,7 @@ impl Player {
             mpd: Client::new(address),
             memory: Mutex::default(),
             events: broadcast::channel(64).0,
+            changed: Notify::new(),
         })
     }
 
@@ -104,7 +110,7 @@ impl Player {
         self.memory.lock().unwrap().started_at
     }
 
-    /// myMPD still runs the jukebox, so only it knows why that stopped. Returns whether this is news.
+    /// Why the jukebox stopped, or an empty text. Returns whether this is news.
     pub fn set_jukebox_error(&self, error: &str) -> bool {
         let mut memory = self.memory.lock().unwrap();
         if memory.jukebox_error == error {
@@ -143,6 +149,9 @@ impl Player {
         loop {
             // MPD remembers what changes while nobody waits, so nothing gets lost in between.
             for subsystem in connection.idle(WATCHED).await? {
+                if ["playlist", "player"].contains(&subsystem.as_str()) {
+                    self.changed.notify_one();
+                }
                 match subsystem.as_str() {
                     "playlist" => self.announce_state("update_queue").await?,
                     "player" => self.announce_state("update_state").await?,

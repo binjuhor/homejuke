@@ -32,6 +32,9 @@ const OURS: [&str; 4] = [
     "update_outputs",
 ];
 
+/// More of them, which come from this server if it runs the jukebox.
+const OURS_WITH_JUKEBOX: [&str; 2] = ["update_options", "update_jukebox"];
+
 /// Live updates after which the jukebox may have turned itself off.
 const JUKEBOX_NEWS: [&str; 3] = ["update_options", "update_jukebox", "notify"];
 
@@ -70,7 +73,8 @@ async fn relay(app: App, socket: WebSocket) {
             message = from_mympd.next() => match message {
                 Some(Ok(tungstenite::Message::Text(text))) => {
                     let event = serde_json::from_str(&text).unwrap_or(Value::Null);
-                    if OURS.contains(&method(&event)) {
+                    let from_here = app.automatic.is_some() && OURS_WITH_JUKEBOX.contains(&method(&event));
+                    if from_here || OURS.contains(&method(&event)) {
                         continue;
                     }
                     text.to_string()

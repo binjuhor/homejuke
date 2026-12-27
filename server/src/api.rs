@@ -1,10 +1,10 @@
 //! The JSON-RPC methods this server answers itself. All others still go to myMPD.
 
 use crate::{
-    App, library,
+    App, ask_mympd, automatic, library,
     mpd::{self, Command, Error, Pairs},
     player::Player,
-    playlists, song,
+    playlists, radio, smart, song,
 };
 use serde_json::{Value, json};
 
@@ -37,6 +37,10 @@ impl Problem {
             message: message.to_string(),
             data: json!({}),
         }
+    }
+
+    pub fn with(self, data: Value) -> Self {
+        Problem { data, ..self }
     }
 
     pub fn param(name: &str, message: &str) -> Self {
@@ -81,6 +85,8 @@ fn plainly(error: Error) -> Problem {
 pub enum Reply {
     Data(Value),
     Done(&'static str, &'static str),
+    /// With values for the placeholders in the message.
+    DoneWith(&'static str, &'static str, Value),
     /// Only myMPD can answer this for now.
     AskMympd,
 }
@@ -93,7 +99,15 @@ pub type Outcome = Result<Reply, Problem>;
 
 pub struct Params<'a>(&'a Value);
 
-impl Params<'_> {
+impl<'a> Params<'a> {
+    pub fn new(values: &'a Value) -> Self {
+        Params(values)
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = (&'a String, &'a Value)> + use<'a> {
+        self.0.as_object().into_iter().flatten()
+    }
+
     fn value(&self, name: &str) -> Result<&Value, Problem> {
         self.0
             .get(name)
@@ -165,6 +179,11 @@ pub async fn answer(app: &App, call: &Value) -> Option<Value> {
     let nothing = json!({});
     let params = Params(call.get("params").unwrap_or(&nothing));
     let outcome = run(app, method, &params).await;
+    let done = |facility, message, data| {
+        json!({
+            "method": full_name, "facility": facility, "severity": "info", "message": message, "data": data,
+        })
+    };
     let (key, content) = match outcome {
         Ok(Reply::AskMympd) => return None,
         Ok(Reply::Data(Value::Object(data))) => {
@@ -173,12 +192,8 @@ pub async fn answer(app: &App, call: &Value) -> Option<Value> {
             ("result", content)
         }
         Ok(Reply::Data(other)) => ("result", other),
-        Ok(Reply::Done(facility, message)) => (
-            "result",
-            json!({
-                "method": full_name, "facility": facility, "severity": "info", "message": message, "data": {},
-            }),
-        ),
+        Ok(Reply::Done(facility, message)) => ("result", done(facility, message, json!({}))),
+        Ok(Reply::DoneWith(facility, message, data)) => ("result", done(facility, message, data)),
         Err(problem) => (
             "error",
             json!({
@@ -195,6 +210,21 @@ async fn run(app: &App, method: &str, params: &Params<'_>) -> Outcome {
     if method.starts_with("PLAYLIST_") {
         return playlists::run(app, method, params).await;
     }
+    if method.starts_with("SMARTPLS_") {
+        return smart::run(app, method, params).await;
+    }
+    if method.starts_with("WEBRADIO") {
+        return radio::run(app, method, params).await;
+    }
+    if method.starts_with("JUKEBOX_") {
+        return automatic::jukebox(app, method, params).await;
+    }
+    if method.starts_with("PRESET_") {
+        return automatic::preset(app, method, params).await;
+    }
+    if method == "SETTINGS_GET" {
+        return settings(app).await;
+    }
     if !method.starts_with("PLAYER_") && !method.starts_with("QUEUE_") {
         return library::run(app, method, params).await;
     }
@@ -203,7 +233,7 @@ async fn run(app: &App, method: &str, params: &Params<'_>) -> Outcome {
     let simple = |name: &str| Command::new(name);
     match method {
         "PLAYER_STATE" => return Ok(Reply::Data(player.state().await?)),
-        "PLAYER_CURRENT_SONG" => return current_song(player).await,
+        "PLAYER_CURRENT_SONG" => return current_song(app).await,
         "PLAYER_PLAY" => mpd.one(simple("play")).await?,
         "PLAYER_PAUSE" => mpd.one(simple("pause").arg(1)).await?,
         "PLAYER_RESUME" => mpd.one(simple("pause").arg(0)).await?,
@@ -225,7 +255,7 @@ async fn run(app: &App, method: &str, params: &Params<'_>) -> Outcome {
             let volume = params.number("volume", 0, 100)?;
             mpd.one(simple("setvol").arg(volume)).await?
         }
-        "PLAYER_OPTIONS_SET" => return set_options(player, params).await,
+        "PLAYER_OPTIONS_SET" => return set_options(app, params).await,
         "PLAYER_OUTPUT_LIST" => return outputs(player).await,
         "PLAYER_OUTPUT_GET" => return output(player, params).await,
         "PLAYER_OUTPUT_TOGGLE" => {
@@ -253,7 +283,7 @@ async fn queue_method(app: &App, method: &str, params: &Params<'_>) -> Outcome {
     let player = &app.player;
     let mpd = &player.mpd;
     match method {
-        "QUEUE_SEARCH" => queue(player, params).await,
+        "QUEUE_SEARCH" => queue(app, params).await,
         "QUEUE_RM_IDS" => {
             let ids = params.ids("songIds")?;
             let commands: Vec<_> = ids
@@ -467,16 +497,24 @@ async fn add_to_queue(app: &App, method: &str, params: &Params<'_>) -> Outcome {
     Ok(QUEUE_UPDATED)
 }
 
-async fn current_song(player: &Player) -> Outcome {
+async fn current_song(app: &App) -> Outcome {
+    let player = &app.player;
     // Also notices when this song started.
     player.state().await?;
     let song = player.mpd.one(Command::new("currentsong")).await?;
     if song.is_empty() {
         return Ok(Reply::Done("player", "No current song"));
     }
-    // It may be a station that myMPD knows more about.
     if song::is_stream(song::uri(&song)) {
-        return Ok(Reply::AskMympd);
+        let Some(automatic) = &app.automatic else {
+            // It may be a station that myMPD knows more about.
+            return Ok(Reply::AskMympd);
+        };
+        let mut details = song::current(&song, player.started_at(), None);
+        if let Some(station) = automatic.station(song::uri(&song)) {
+            details["webradio"] = station;
+        }
+        return Ok(Reply::Data(details));
     }
     let command = Command::new("sticker").arg("list").arg("song");
     let stickers = match player.mpd.one(command.arg(song::uri(&song))).await {
@@ -488,7 +526,8 @@ async fn current_song(player: &Player) -> Outcome {
     Ok(Reply::Data(details))
 }
 
-async fn queue(player: &Player, params: &Params<'_>) -> Outcome {
+async fn queue(app: &App, params: &Params<'_>) -> Outcome {
+    let player = &app.player;
     let offset = params.id("offset")?;
     let limit = params.id("limit")?;
     let expression = params.expression()?;
@@ -514,11 +553,25 @@ async fn queue(player: &Player, params: &Params<'_>) -> Outcome {
             .collect();
         (page, total)
     };
-    if songs.iter().any(|song| song::is_stream(song::uri(song))) {
+    let any_stream = songs.iter().any(|song| song::is_stream(song::uri(song)));
+    if any_stream && app.automatic.is_none() {
         return Ok(Reply::AskMympd);
     }
+    let describe = |song: &Pairs| {
+        let mut entry = song::in_queue(song, &fields);
+        if song::is_stream(song::uri(song))
+            && let Some(station) = app
+                .automatic
+                .as_ref()
+                .and_then(|it| it.station(song::uri(song)))
+        {
+            entry["webradio"] = station;
+            entry["Type"] = json!("webradio");
+        }
+        entry
+    };
     Ok(Reply::Data(json!({
-        "data": songs.iter().map(|song| song::in_queue(song, &fields)).collect::<Vec<_>>(),
+        "data": songs.iter().map(describe).collect::<Vec<_>>(),
         "totalTime": songs.iter().map(song::duration).sum::<i64>(),
         "totalEntities": total,
         "offset": offset,
@@ -526,20 +579,12 @@ async fn queue(player: &Player, params: &Params<'_>) -> Outcome {
     })))
 }
 
-async fn set_options(player: &Player, params: &Params<'_>) -> Outcome {
-    let Some(options) = params.0.as_object() else {
-        return Err(Problem::new("general", "Invalid API request"));
-    };
-    // Presets, the jukebox and so on. myMPD then sets the rest too, so nothing is done twice.
-    let foreign = |name: &String| {
-        name == "name" || name == "autoPlay" || name == "partition" || name.starts_with("jukebox")
-    };
-    if options.keys().any(foreign) {
-        return Ok(Reply::AskMympd);
-    }
+/// Commands for the options that MPD keeps. Leaves out all others.
+pub fn mpd_options(params: &Params<'_>) -> Result<Vec<Command>, Problem> {
     let mut commands = Vec::new();
-    for name in options
-        .keys()
+    for name in params
+        .all()
+        .map(|(name, _)| name)
         .filter(|name| MPD_OPTIONS.contains(&name.as_str()))
     {
         commands.push(match name.as_str() {
@@ -571,10 +616,45 @@ async fn set_options(player: &Player, params: &Params<'_>) -> Outcome {
             }
         });
     }
+    Ok(commands)
+}
+
+async fn set_options(app: &App, params: &Params<'_>) -> Outcome {
+    if !params.0.is_object() {
+        return Err(Problem::new("general", "Invalid API request"));
+    }
+    if let Some(automatic) = &app.automatic {
+        return automatic::set_options(app, automatic, params).await;
+    }
+    // Presets, the jukebox and so on. myMPD then sets the rest too, so nothing is done twice.
+    let foreign = |name: &String| {
+        name == "name" || name == "autoPlay" || name == "partition" || name.starts_with("jukebox")
+    };
+    if params.all().any(|(name, _)| foreign(name)) {
+        return Ok(Reply::AskMympd);
+    }
+    let commands = mpd_options(params)?;
     if !commands.is_empty() {
-        player.mpd.run(&commands).await?;
+        app.player.mpd.run(&commands).await?;
     }
     Ok(OK)
+}
+
+/// myMPD's settings, with the options that this server keeps.
+async fn settings(app: &App) -> Outcome {
+    let Some(automatic) = &app.automatic else {
+        return Ok(Reply::AskMympd);
+    };
+    let call =
+        json!({ "jsonrpc": "2.0", "id": 0, "method": "MYMPD_API_SETTINGS_GET", "params": {} });
+    let reply = ask_mympd(app, &call).await;
+    let mut settings = reply.map_or(Value::Null, |mut reply| reply["result"].take());
+    let Some(partition) = settings["partition"].as_object_mut() else {
+        return Err(Problem::new("general", "Could not read the settings"));
+    };
+    partition.extend(automatic.options()?);
+    partition.insert("presets".into(), json!(automatic.presets()?));
+    Ok(Reply::Data(settings))
 }
 
 fn describe_output(output: &Pairs) -> Value {
