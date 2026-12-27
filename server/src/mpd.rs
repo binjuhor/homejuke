@@ -2,7 +2,7 @@
 
 use std::{fmt, time::Duration};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
     sync::Mutex,
     time::{Instant, timeout},
@@ -16,6 +16,11 @@ const CHECK_AFTER: Duration = Duration::from_secs(10);
 
 /// MPD does nothing else while it works on a command, so slow ones are worth knowing about.
 const SLOW: Duration = Duration::from_secs(1);
+
+/// How much of a picture MPD sends at once. Its default of 8 KB would take hundreds of requests.
+const PICTURE_PART: usize = 512 * 1024;
+/// Larger pictures are left out, so that a few of them can't fill the memory of a small computer.
+const MAX_PICTURE: usize = 24 * 1024 * 1024;
 
 /// The "name: value" lines of a reply, in order, since names repeat.
 pub type Pairs = Vec<(String, String)>;
@@ -76,6 +81,8 @@ impl Command {
 pub struct Connection {
     stream: BufReader<TcpStream>,
     last_used: Instant,
+    /// Version of the protocol, such as "0.24.0".
+    version: String,
 }
 
 impl Connection {
@@ -87,13 +94,15 @@ impl Connection {
         let mut connection = Connection {
             stream: BufReader::new(stream),
             last_used: Instant::now(),
+            version: String::new(),
         };
         let greeting = timeout(CONNECT_TIMEOUT, connection.line())
             .await
             .map_err(|_| Error::Offline("no greeting".into()))??;
-        if !greeting.starts_with("OK MPD ") {
+        let Some(version) = greeting.strip_prefix("OK MPD ") else {
             return Err(Error::Offline("this is not MPD".into()));
-        }
+        };
+        connection.version = version.to_string();
         Ok(connection)
     }
 
@@ -134,6 +143,60 @@ impl Connection {
                 reply.push((name.to_string(), value.to_string()));
             }
         }
+    }
+
+    /// Reads one part of a picture, and the size of the whole. The size is 0 if there is no picture.
+    async fn picture_part(&mut self, command: &Command) -> Result<(usize, Vec<u8>), Error> {
+        let text = format!("{}\n", command.0);
+        self.stream.get_mut().write_all(text.as_bytes()).await?;
+        let (mut size, mut part) = (0, Vec::new());
+        let broken = || Error::Offline("unreadable picture".into());
+        loop {
+            let line = self.line().await?;
+            if line == "OK" {
+                self.last_used = Instant::now();
+                return Ok((size, part));
+            } else if line.starts_with("ACK ") {
+                self.last_used = Instant::now();
+                return Err(refusal(&line));
+            } else if let Some(number) = line.strip_prefix("size: ") {
+                size = number.parse().map_err(|_| broken())?;
+            } else if let Some(number) = line.strip_prefix("binary: ") {
+                let length: usize = number.parse().map_err(|_| broken())?;
+                if length > PICTURE_PART {
+                    return Err(broken());
+                }
+                part = vec![0; length];
+                self.stream.read_exact(&mut part).await?;
+                // The line break after the picture.
+                self.line().await?;
+            }
+        }
+    }
+
+    /// The cover in the song's folder, or else the one inside the file.
+    async fn picture(&mut self, uri: &str) -> Result<Option<Vec<u8>>, Error> {
+        self.run(&[Command::new("binarylimit").arg(PICTURE_PART)])
+            .await?;
+        for name in ["albumart", "readpicture"] {
+            let mut picture = Vec::new();
+            loop {
+                let command = Command::new(name).arg(uri).arg(picture.len());
+                let (size, part) = match self.picture_part(&command).await {
+                    Ok(found) => found,
+                    Err(Error::Refused { .. }) => break,
+                    Err(offline) => return Err(offline),
+                };
+                if part.is_empty() || size > MAX_PICTURE {
+                    break;
+                }
+                picture.extend(part);
+                if picture.len() >= size {
+                    return Ok(Some(picture));
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// Waits until something changes in one of the subsystems, and returns the ones that did.
@@ -180,22 +243,26 @@ impl Client {
         }
     }
 
-    /// Never repeats commands after a failure, since "next" must not run twice.
-    pub async fn run(&self, commands: &[Command]) -> Result<Vec<Pairs>, Error> {
-        let mut shared = self.connection.lock().await;
-        // Only put back after a complete reply. A request that is cancelled halfway leaves
-        // unread lines behind, which the next command would take for its own.
-        let mut connection = match shared.take() {
+    /// Only put a connection back after a complete reply. A request that is cancelled halfway leaves
+    /// unread lines behind, which the next command would take for its own.
+    async fn take(&self, shared: &mut Option<Connection>) -> Result<Connection, Error> {
+        match shared.take() {
             Some(mut connection) if connection.last_used.elapsed() > CHECK_AFTER => {
                 let ping = [Command::new("ping")];
                 match timeout(CONNECT_TIMEOUT, connection.run(&ping)).await {
-                    Ok(Ok(_)) => connection,
-                    _ => Connection::open(&self.address).await?,
+                    Ok(Ok(_)) => Ok(connection),
+                    _ => Connection::open(&self.address).await,
                 }
             }
-            Some(connection) => connection,
-            None => Connection::open(&self.address).await?,
-        };
+            Some(connection) => Ok(connection),
+            None => Connection::open(&self.address).await,
+        }
+    }
+
+    /// Never repeats commands after a failure, since "next" must not run twice.
+    pub async fn run(&self, commands: &[Command]) -> Result<Vec<Pairs>, Error> {
+        let mut shared = self.connection.lock().await;
+        let mut connection = self.take(&mut shared).await?;
         let started = Instant::now();
         let result = timeout(REPLY_TIMEOUT, connection.run(commands))
             .await
@@ -209,6 +276,28 @@ impl Client {
             *shared = Some(connection);
         }
         result
+    }
+
+    /// The cover of a song, if there is one.
+    pub async fn picture(&self, uri: &str) -> Result<Option<Vec<u8>>, Error> {
+        let mut shared = self.connection.lock().await;
+        let mut connection = self.take(&mut shared).await?;
+        let result = timeout(REPLY_TIMEOUT, connection.picture(uri))
+            .await
+            .unwrap_or_else(|_| Err(Error::Offline("no picture in time".into())));
+        if !matches!(result, Err(Error::Offline(_))) {
+            *shared = Some(connection);
+        }
+        result
+    }
+
+    /// Version of MPD's protocol.
+    pub async fn version(&self) -> Result<String, Error> {
+        let mut shared = self.connection.lock().await;
+        let connection = self.take(&mut shared).await?;
+        let version = connection.version.clone();
+        *shared = Some(connection);
+        Ok(version)
     }
 
     pub async fn one(&self, command: Command) -> Result<Pairs, Error> {
@@ -231,9 +320,14 @@ pub fn number(pairs: &[(String, String)], name: &str) -> Option<i64> {
 
 /// Splits a list of things, each of which starts with the same name.
 pub fn split(pairs: &Pairs, first: &str) -> Vec<Pairs> {
+    split_any(pairs, &[first])
+}
+
+/// Splits a list of different things, each of which starts with one of the names.
+pub fn split_any(pairs: &Pairs, first: &[&str]) -> Vec<Pairs> {
     let mut items: Vec<Pairs> = Vec::new();
     for pair in pairs {
-        if pair.0 == first {
+        if first.contains(&pair.0.as_str()) {
             items.push(Pairs::new());
         }
         if let Some(item) = items.last_mut() {

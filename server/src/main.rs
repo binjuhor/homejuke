@@ -3,9 +3,13 @@
 //! from outside.
 
 mod api;
+mod covers;
+mod files;
+mod library;
 mod live;
 mod mpd;
 mod player;
+mod playlists;
 mod song;
 
 use axum::{
@@ -20,18 +24,26 @@ use hyper_util::{
     client::legacy::{Client, connect::HttpConnector},
     rt::TokioExecutor,
 };
+use library::Library;
 use player::Player;
 use serde_json::Value;
-use std::{env, error::Error, sync::Arc, time::Duration};
+use std::{env, error::Error, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, time::timeout};
 
 /// myMPD itself takes 16 KB at most, and the gateway passes on up to 32.
 const MAX_CALL: usize = 64 * 1024;
+/// The list of smart playlists can be long.
+const MAX_REPLY: usize = 4 * 1024 * 1024;
 const ASK_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub struct App {
     player: Arc<Player>,
+    library: Arc<Library>,
+    /// Has a connection of its own, since large covers take a while.
+    covers: Arc<mpd::Client>,
+    /// The music folder, if this server can read it. Without it, myMPD looks for lyrics and booklets.
+    music: Option<PathBuf>,
     /// Host and port.
     mympd: String,
     http: Client<HttpConnector, Body>,
@@ -76,7 +88,7 @@ async fn ask_mympd(app: &App, call: &Value) -> Result<Value, Box<dyn Error + Sen
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(call.to_string()))?;
     let reply = timeout(ASK_TIMEOUT, app.http.request(request)).await??;
-    let body = to_bytes(Body::new(reply.into_body()), MAX_CALL).await?;
+    let body = to_bytes(Body::new(reply.into_body()), MAX_REPLY).await?;
     Ok(serde_json::from_slice(&body)?)
 }
 
@@ -97,7 +109,7 @@ async fn call(State(app): State<App>, request: Request) -> Response {
         return StatusCode::PAYLOAD_TOO_LARGE.into_response();
     };
     if let Ok(call) = serde_json::from_slice::<Value>(&body)
-        && let Some(reply) = api::answer(&app.player, &call).await
+        && let Some(reply) = api::answer(&app, &call).await
     {
         return json_reply(reply.to_string().into());
     }
@@ -136,6 +148,12 @@ async fn main() {
     let mpd = setting("MPD_ADDRESS", "mpd:6600");
     let address = setting("LISTEN_ADDRESS", "0.0.0.0:8080");
 
+    let music = Some(setting("MUSIC_FOLDER", ""))
+        .filter(|folder| !folder.is_empty())
+        .map(PathBuf::from);
+
+    let library = Arc::new(Library::new(mpd.clone()));
+    let covers = Arc::new(mpd::Client::new(mpd.clone()));
     let player = Player::new(mpd);
     tokio::spawn(player.clone().watch());
 
@@ -145,6 +163,9 @@ async fn main() {
         .build_http();
     let app = App {
         player,
+        library,
+        covers,
+        music,
         mympd,
         http,
     };
@@ -152,6 +173,8 @@ async fn main() {
     let router = Router::new()
         .route("/api/default", post(call))
         .route("/ws/default", get(live::connect))
+        .route("/albumart", get(covers::cover))
+        .route("/music/{*path}", get(covers::booklet))
         .route("/health", any(health))
         .fallback(forward)
         .layer(DefaultBodyLimit::disable())

@@ -31,8 +31,18 @@ const NOT_TAGS: [&str; 9] = [
     "id",
     "AudioFormat",
 ];
-/// Tags of the current song.
-const CURRENT: [&str; 15] = [
+/// Stickers with a meaning here.
+const NUMBERS: [&str; 7] = [
+    "playCount",
+    "skipCount",
+    "lastPlayed",
+    "lastSkipped",
+    "elapsed",
+    "rating",
+    "like",
+];
+/// Tags of the current song, and on the page about a song.
+const SHOWN: [&str; 15] = [
     "Album",
     "AlbumArtist",
     "Artist",
@@ -64,14 +74,14 @@ pub fn duration(song: &Pairs) -> i64 {
         .unwrap_or(0)
 }
 
-fn values<'a>(song: &'a Pairs, tag: &str) -> Vec<&'a str> {
+pub fn values<'a>(song: &'a Pairs, tag: &str) -> Vec<&'a str> {
     song.iter()
         .filter(|(name, _)| name == tag)
         .map(|(_, value)| value.as_str())
         .collect()
 }
 
-fn tag(song: &Pairs, name: &str) -> Value {
+pub fn tag(song: &Pairs, name: &str) -> Value {
     if LISTS.contains(&name) {
         return json!(values(song, name));
     }
@@ -84,19 +94,34 @@ fn tag(song: &Pairs, name: &str) -> Value {
     json!(value.unwrap_or_default())
 }
 
-/// The same IDs as myMPD, which come from the artist and the name of the album.
-fn album_id(song: &Pairs) -> String {
-    let mut artists = values(song, "AlbumArtist");
+/// Artists of the album a song is on. Without a tag for them, these are the artists of the song.
+pub fn album_artists(song: &Pairs) -> Vec<&str> {
+    let artists = values(song, "AlbumArtist");
     if artists.is_empty() {
-        artists = values(song, "Artist");
+        return values(song, "Artist");
     }
+    artists
+}
+
+/// The same IDs as myMPD: the one from MusicBrainz, or one made of the artist, name and date of the
+/// album. Empty for songs that are not on an album.
+pub fn album_id(song: &Pairs) -> String {
     let Some(album) = mpd::get(song, "Album") else {
         return String::new();
     };
+    if let Some(id) = mpd::get(song, "MUSICBRAINZ_ALBUMID") {
+        return id.to_string();
+    }
+    let artists = album_artists(song);
     if artists.is_empty() {
         return String::new();
     }
-    let digest = Sha1::digest(format!("{}::{album}", artists.join("::")));
+    let mut text = format!("{}::{album}", artists.join("::"));
+    if let Some(date) = mpd::get(song, "Date") {
+        text.push_str("::");
+        text.push_str(date);
+    }
+    let digest = Sha1::digest(text);
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -125,7 +150,7 @@ pub fn audio_format(text: Option<&str>) -> Value {
 }
 
 /// Seconds since 1970 of a time like "2026-12-27T06:00:19Z", or 0.
-fn timestamp(text: Option<&str>) -> i64 {
+pub fn timestamp(text: Option<&str>) -> i64 {
     let parts: Vec<i64> = text
         .unwrap_or_default()
         .split(['-', 'T', ':', 'Z', '.'])
@@ -152,6 +177,27 @@ fn add_details(result: &mut Map<String, Value>, song: &Pairs) {
     result.insert("uri".into(), json!(uri(song)));
 }
 
+fn kind(song: &Pairs) -> Value {
+    json!(if is_stream(uri(song)) {
+        "stream"
+    } else {
+        "song"
+    })
+}
+
+/// A song in search results, folders, albums and playlists.
+pub fn in_list(song: &Pairs, fields: &[String]) -> Map<String, Value> {
+    let mut result = Map::new();
+    result.insert("Type".into(), kind(song));
+    for field in fields {
+        if !NOT_TAGS.contains(&field.as_str()) {
+            result.insert(field.clone(), tag(song, field));
+        }
+    }
+    add_details(&mut result, song);
+    result
+}
+
 pub fn in_queue(song: &Pairs, fields: &[String]) -> Value {
     let number = |name, missing| json!(mpd::number(song, name).unwrap_or(missing));
     let mut result = Map::new();
@@ -166,67 +212,91 @@ pub fn in_queue(song: &Pairs, fields: &[String]) -> Value {
         }
     }
     add_details(&mut result, song);
-    let kind = if is_stream(uri(song)) {
-        "stream"
-    } else {
-        "song"
-    };
-    result.insert("Type".into(), json!(kind));
+    result.insert("Type".into(), kind(song));
     Value::Object(result)
 }
 
 /// Ratings, play counts and the like, which MPD keeps apart from the song itself.
 fn add_stickers(result: &mut Map<String, Value>, stickers: &Pairs) {
-    let mut others = Map::new();
-    // "like" is 0 for a dislike, 1 for neither and 2 for a like.
-    for (name, missing) in [
-        ("playCount", 0),
-        ("skipCount", 0),
-        ("like", 1),
-        ("lastPlayed", 0),
-        ("lastSkipped", 0),
-        ("elapsed", 0),
-        ("rating", 0),
+    for name in [
+        "playCount",
+        "skipCount",
+        "lastPlayed",
+        "lastSkipped",
+        "elapsed",
     ] {
-        result.insert(name.into(), json!(missing));
+        result.insert(name.into(), json!(0));
     }
+    add_opinion(result, stickers);
+}
+
+/// What albums and playlists have. Classic myMPD expects a song that was played last from them.
+pub fn add_collection_stickers(result: &mut Map<String, Value>, stickers: &Pairs) {
+    let none = json!({ "uri": "", "title": "", "pos": 0, "time": 0 });
+    result.insert("lastPlayedSong".into(), none);
+    add_opinion(result, stickers);
+}
+
+/// The rating, the like and all stickers without a meaning here.
+fn add_opinion(result: &mut Map<String, Value>, stickers: &Pairs) {
+    let mut others = Map::new();
+    result.insert("rating".into(), json!(0));
+    // 0 for a dislike, 1 for neither and 2 for a like.
+    result.insert("like".into(), json!(1));
     let texts = stickers.iter().filter(|(key, _)| key == "sticker");
     for (name, value) in texts.filter_map(|(_, text)| text.split_once('=')) {
-        match result.get_mut(name) {
-            Some(known) => *known = json!(value.parse::<i64>().unwrap_or(0)),
-            None => {
-                others.insert(name.to_string(), json!(value));
-            }
+        // Other programs can use any name, even that of a tag.
+        if NUMBERS.contains(&name) && result.contains_key(name) {
+            result.insert(name.into(), json!(value.parse::<i64>().unwrap_or(0)));
+        } else {
+            others.insert(name.to_string(), json!(value));
         }
     }
     result.insert("sticker".into(), Value::Object(others));
 }
 
-/// The stickers are missing if MPD doesn't keep any.
-pub fn current(song: &Pairs, started_at: i64, stickers: Option<&Pairs>) -> Value {
-    let number = |name| json!(mpd::number(song, name).unwrap_or(-1));
+/// Everything about a song. The stickers are missing if MPD doesn't keep any.
+fn complete(song: &Pairs, stickers: Option<&Pairs>) -> Map<String, Value> {
     let mut result = Map::new();
-    result.insert("pos".into(), number("Pos"));
-    result.insert("currentSongId".into(), number("Id"));
-    for name in CURRENT {
+    for name in SHOWN {
         result.insert(name.into(), tag(song, name));
     }
     add_details(&mut result, song);
-    // Classic myMPD expects these. HomeJuke asks for the details of a song separately.
+    add_no_files(&mut result);
+    if let Some(stickers) = stickers {
+        add_stickers(&mut result, stickers);
+    }
+    result
+}
+
+/// Classic myMPD expects these with songs, albums and folders.
+pub fn add_no_files(result: &mut Map<String, Value>) {
     for (name, value) in [
         ("bookletPath", json!("")),
         ("infoTxtPath", json!("")),
         ("images", json!([])),
         ("embeddedImageCount", json!(0)),
-        ("startTime", json!(started_at)),
     ] {
         result.insert(name.into(), value);
     }
-    if let Some(stickers) = stickers {
-        let mut numbers = Map::new();
-        add_stickers(&mut numbers, stickers);
-        result.extend(numbers);
-    }
+}
+
+pub fn current(song: &Pairs, started_at: i64, stickers: Option<&Pairs>) -> Value {
+    let number = |name| json!(mpd::number(song, name).unwrap_or(-1));
+    let mut result = Map::new();
+    result.insert("pos".into(), number("Pos"));
+    result.insert("currentSongId".into(), number("Id"));
+    result.extend(complete(song, stickers));
+    result.insert("startTime".into(), json!(started_at));
+    Value::Object(result)
+}
+
+pub fn details(song: &Pairs, stickers: Option<&Pairs>, booklet: &str) -> Value {
+    let mut result = Map::new();
+    let format = audio_format(mpd::get(song, "Format"));
+    result.insert("AudioFormat".into(), format);
+    result.extend(complete(song, stickers));
+    result.insert("bookletPath".into(), json!(booklet));
     Value::Object(result)
 }
 
@@ -250,6 +320,16 @@ mod tests {
         ]);
         assert_eq!(album_id(&first), "f2bcddb85ec44bd518c5affb4466658a61158c0a");
         assert_eq!(album_id(&song(&[("file", "untagged.mp3")])), "");
+        let mut dated = song(&[
+            ("file", "b.flac"),
+            ("Artist", "Finn"),
+            ("AlbumArtist", "Eve"),
+            ("Album", "Rich"),
+            ("Date", "2003"),
+        ]);
+        assert_eq!(album_id(&dated), "6dbd11048b5ed29ff6a1988131367d851077a934");
+        dated.push(("MUSICBRAINZ_ALBUMID".into(), "1111-2222".into()));
+        assert_eq!(album_id(&dated), "1111-2222");
     }
 
     #[test]
@@ -290,6 +370,16 @@ mod tests {
         );
         assert_eq!(result["like"], 1);
         assert_eq!(result["sticker"], json!({ "mood": "a=b" }));
+    }
+
+    #[test]
+    fn stickers_never_replace_tags() {
+        let tags = song(&[("file", "one.mp3"), ("Artist", "Alice")]);
+        let stickers = song(&[("sticker", "Artist=x"), ("sticker", "rating=4")]);
+        let details = details(&tags, Some(&stickers), "");
+        assert_eq!(details["Artist"], json!(["Alice"]));
+        assert_eq!(details["sticker"], json!({ "Artist": "x" }));
+        assert_eq!(details["rating"], 4);
     }
 
     #[test]

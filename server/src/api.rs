@@ -1,9 +1,10 @@
 //! The JSON-RPC methods this server answers itself. All others still go to myMPD.
 
 use crate::{
+    App, library,
     mpd::{self, Command, Error, Pairs},
     player::Player,
-    song,
+    playlists, song,
 };
 use serde_json::{Value, json};
 
@@ -23,14 +24,14 @@ const MPD_OPTIONS: [&str; 8] = [
 
 /// A problem to tell the user about.
 #[derive(Debug, PartialEq)]
-struct Problem {
+pub struct Problem {
     facility: &'static str,
     message: String,
     data: Value,
 }
 
 impl Problem {
-    fn new(facility: &'static str, message: &str) -> Self {
+    pub fn new(facility: &'static str, message: &str) -> Self {
         Problem {
             facility,
             message: message.to_string(),
@@ -38,7 +39,7 @@ impl Problem {
         }
     }
 
-    fn param(name: &str, message: &str) -> Self {
+    pub fn param(name: &str, message: &str) -> Self {
         let path = format!("$.params.{name}");
         Problem {
             facility: "general",
@@ -47,7 +48,7 @@ impl Problem {
         }
     }
 
-    fn invalid(name: &str) -> Self {
+    pub fn invalid(name: &str) -> Self {
         Self::param(
             name,
             "Validation of value for JSON path \"{path}\" has failed",
@@ -77,20 +78,20 @@ fn plainly(error: Error) -> Problem {
 }
 
 /// What a method gives back.
-enum Reply {
+pub enum Reply {
     Data(Value),
     Done(&'static str, &'static str),
     /// Only myMPD can answer this for now.
     AskMympd,
 }
 
-const OK: Reply = Reply::Done("mpd", "ok");
+pub const OK: Reply = Reply::Done("mpd", "ok");
 const QUEUE_OK: Reply = Reply::Done("queue", "ok");
 const QUEUE_UPDATED: Reply = Reply::Done("queue", "Queue updated");
 
-type Outcome = Result<Reply, Problem>;
+pub type Outcome = Result<Reply, Problem>;
 
-struct Params<'a>(&'a Value);
+pub struct Params<'a>(&'a Value);
 
 impl Params<'_> {
     fn value(&self, name: &str) -> Result<&Value, Problem> {
@@ -99,17 +100,17 @@ impl Params<'_> {
             .ok_or_else(|| Problem::param(name, "JSON path \"{path}\" not found"))
     }
 
-    fn text(&self, name: &str) -> Result<&str, Problem> {
+    pub fn text(&self, name: &str) -> Result<&str, Problem> {
         let text = self.value(name)?.as_str();
         text.ok_or_else(|| Problem::invalid(name))
     }
 
-    fn flag(&self, name: &str) -> Result<bool, Problem> {
+    pub fn flag(&self, name: &str) -> Result<bool, Problem> {
         let flag = self.value(name)?.as_bool();
         flag.ok_or_else(|| Problem::param(name, "Must be a boolean value"))
     }
 
-    fn number(&self, name: &str, min: i64, max: i64) -> Result<i64, Problem> {
+    pub fn number(&self, name: &str, min: i64, max: i64) -> Result<i64, Problem> {
         let number = self.value(name)?.as_i64();
         let number = number.ok_or_else(|| Problem::invalid(name))?;
         if (min..=max).contains(&number) {
@@ -119,17 +120,21 @@ impl Params<'_> {
         }
     }
 
-    fn id(&self, name: &str) -> Result<i64, Problem> {
+    pub fn id(&self, name: &str) -> Result<i64, Problem> {
         self.number(name, 0, u32::MAX.into())
     }
 
-    fn list<T>(&self, name: &str, read: impl Fn(&Value) -> Option<T>) -> Result<Vec<T>, Problem> {
+    pub fn list<T>(
+        &self,
+        name: &str,
+        read: impl Fn(&Value) -> Option<T>,
+    ) -> Result<Vec<T>, Problem> {
         let list = self.value(name)?.as_array();
         list.and_then(|items| items.iter().map(read).collect())
             .ok_or_else(|| Problem::invalid(name))
     }
 
-    fn texts(&self, name: &str) -> Result<Vec<String>, Problem> {
+    pub fn texts(&self, name: &str) -> Result<Vec<String>, Problem> {
         self.list(name, |item| item.as_str().map(String::from))
     }
 
@@ -142,7 +147,7 @@ impl Params<'_> {
     }
 
     /// A search in MPD's filter language, or an empty text.
-    fn expression(&self) -> Result<&str, Problem> {
+    pub fn expression(&self) -> Result<&str, Problem> {
         let text = self.text("expression")?;
         let is_filter = text.starts_with('(') && text.ends_with(')');
         if text.is_empty() || is_filter {
@@ -154,12 +159,12 @@ impl Params<'_> {
 }
 
 /// Answers a call, or returns None if myMPD has to.
-pub async fn answer(player: &Player, call: &Value) -> Option<Value> {
+pub async fn answer(app: &App, call: &Value) -> Option<Value> {
     let full_name = call.get("method")?.as_str()?;
     let method = full_name.strip_prefix(PREFIX)?;
     let nothing = json!({});
     let params = Params(call.get("params").unwrap_or(&nothing));
-    let outcome = run(player, method, &params).await;
+    let outcome = run(app, method, &params).await;
     let (key, content) = match outcome {
         Ok(Reply::AskMympd) => return None,
         Ok(Reply::Data(Value::Object(data))) => {
@@ -186,7 +191,14 @@ pub async fn answer(player: &Player, call: &Value) -> Option<Value> {
     Some(json!({ "jsonrpc": "2.0", "id": id, key: content }))
 }
 
-async fn run(player: &Player, method: &str, params: &Params<'_>) -> Outcome {
+async fn run(app: &App, method: &str, params: &Params<'_>) -> Outcome {
+    if method.starts_with("PLAYLIST_") {
+        return playlists::run(app, method, params).await;
+    }
+    if !method.starts_with("PLAYER_") && !method.starts_with("QUEUE_") {
+        return library::run(app, method, params).await;
+    }
+    let player = &app.player;
     let mpd = &player.mpd;
     let simple = |name: &str| Command::new(name);
     match method {
@@ -232,12 +244,13 @@ async fn run(player: &Player, method: &str, params: &Params<'_>) -> Outcome {
             let to = if from < to { to - 1 } else { to };
             mpd.one(simple("move").arg(from).arg(to)).await?
         }
-        _ => return queue_method(player, method, params).await,
+        _ => return queue_method(app, method, params).await,
     };
     Ok(OK)
 }
 
-async fn queue_method(player: &Player, method: &str, params: &Params<'_>) -> Outcome {
+async fn queue_method(app: &App, method: &str, params: &Params<'_>) -> Outcome {
+    let player = &app.player;
     let mpd = &player.mpd;
     match method {
         "QUEUE_SEARCH" => queue(player, params).await,
@@ -303,10 +316,7 @@ async fn queue_method(player: &Player, method: &str, params: &Params<'_>) -> Out
             Ok(QUEUE_OK)
         }
         "QUEUE_SAVE" => {
-            let name = params.text("plist")?;
-            if name.is_empty() || name.contains(['/', '\n', '\r', '\0']) {
-                return Err(Problem::invalid("plist"));
-            }
+            let name = playlists::check_name(params, "plist")?;
             let mode = params.text("mode")?;
             if !["create", "replace", "append"].contains(&mode) {
                 return Err(Problem::invalid("mode"));
@@ -315,7 +325,7 @@ async fn queue_method(player: &Player, method: &str, params: &Params<'_>) -> Out
             mpd.one(command).await.map_err(plainly)?;
             Ok(QUEUE_OK)
         }
-        _ => add_to_queue(player, method, params).await,
+        _ => add_to_queue(app, method, params).await,
     }
 }
 
@@ -345,8 +355,15 @@ impl Place {
     }
 }
 
-/// QUEUE_APPEND_..., QUEUE_INSERT_... and QUEUE_REPLACE_..., for songs, folders, playlists and searches.
-async fn add_to_queue(player: &Player, method: &str, params: &Params<'_>) -> Outcome {
+fn add_uris(uris: &[String]) -> Vec<Command> {
+    uris.iter()
+        .map(|uri| Command::new("add").arg(uri))
+        .collect()
+}
+
+/// QUEUE_APPEND_..., QUEUE_INSERT_... and QUEUE_REPLACE_..., for songs, folders, albums, playlists and searches.
+async fn add_to_queue(app: &App, method: &str, params: &Params<'_>) -> Outcome {
+    let player = &app.player;
     let Some((mode, what)) = method
         .strip_prefix("QUEUE_")
         .and_then(|rest| rest.split_once('_'))
@@ -366,9 +383,31 @@ async fn add_to_queue(player: &Player, method: &str, params: &Params<'_>) -> Out
             if uris.iter().any(|uri| uri.starts_with("mympd://")) {
                 return Ok(Reply::AskMympd);
             }
-            uris.iter()
-                .map(|uri| Command::new("add").arg(uri))
-                .collect::<Vec<_>>()
+            add_uris(&uris)
+        }
+        "ALBUMS" => {
+            let ids = params.texts("albumids")?;
+            if ids.is_empty() {
+                return Err(Problem::new("queue", "No album ids provided"));
+            }
+            let mut uris = Vec::new();
+            for id in &ids {
+                uris.extend(app.library.album_uris(id, None).await?);
+            }
+            add_uris(&uris)
+        }
+        "ALBUM_TAG" => {
+            let tag = match params.text("tag")?.to_lowercase().as_str() {
+                "disc" => "Disc",
+                "work" => "Work",
+                _ => return Ok(Reply::AskMympd),
+            };
+            let part = Some((tag, params.text("value")?));
+            add_uris(
+                &app.library
+                    .album_uris(params.text("albumid")?, part)
+                    .await?,
+            )
         }
         "PLAYLISTS" => {
             let names = params.texts("plists")?;
