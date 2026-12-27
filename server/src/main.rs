@@ -1,12 +1,14 @@
 //! The HomeJuke server. It stands behind the login gateway and controls MPD. If there is a myMPD, it
-//! passes on what it can't answer itself. It has no login of its own, so it must never be reachable
-//! from outside.
+//! passes on what it can't answer itself. It listens twice: `gate` asks people to log in, and the other
+//! address is for scripts and has no login, so it must never be reachable from outside.
 
+mod accounts;
 mod api;
 mod automatic;
 mod covers;
 mod files;
 mod filter;
+mod gate;
 mod history;
 mod home;
 mod import;
@@ -27,6 +29,7 @@ mod timers;
 mod triggers;
 mod web;
 
+use accounts::Accounts;
 use automatic::Automatic;
 use axum::{
     Router,
@@ -36,6 +39,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, get, post},
 };
+use gate::Gate;
 use hyper_util::{
     client::legacy::{Client, connect::HttpConnector},
     rt::TokioExecutor,
@@ -52,7 +56,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 
-/// myMPD itself takes 16 KB at most, and the gateway passes on up to 32.
+/// myMPD itself takes 16 KB at most, and people may send up to 32.
 const MAX_CALL: usize = 64 * 1024;
 /// The list of smart playlists can be long.
 const MAX_REPLY: usize = 4 * 1024 * 1024;
@@ -182,14 +186,53 @@ async fn wait_for_stop() {
     }
 }
 
-async fn listen(address: &str, router: Router) {
-    let listener = match TcpListener::bind(address).await {
+/// Prints the reason and ends the program.
+fn stop(reason: impl std::fmt::Display) -> ! {
+    eprintln!("{reason}");
+    std::process::exit(1);
+}
+
+async fn bind(address: &str) -> TcpListener {
+    match TcpListener::bind(address).await {
         Ok(listener) => listener,
-        Err(error) => {
-            eprintln!("Cannot listen on {address}: {error}");
-            std::process::exit(1);
-        }
+        Err(error) => stop(format!("Cannot listen on {address}: {error}")),
+    }
+}
+
+/// Starts the part that people reach from their browsers, if this server has accounts.
+async fn open_gate(app: &App, router: &Router) {
+    let folder = setting("ACCOUNTS_FOLDER", "");
+    if folder.is_empty() {
+        return;
+    }
+    if app.mympd.is_some() {
+        stop(
+            "The login only works without myMPD. Set MYMPD_ADDRESS=none, or remove ACCOUNTS_FOLDER.",
+        );
+    }
+    let Ok(days @ 1..=3650) = setting("SESSION_DAYS", "30").parse::<u64>() else {
+        stop("SESSION_DAYS has to be a number from 1 to 3650.");
     };
+    let accounts = match Accounts::open(folder.as_ref(), days * 86_400) {
+        Ok(accounts) => accounts,
+        Err(error) => stop(format!("Cannot use the accounts in {folder}: {error}")),
+    };
+    let gate = Gate::open(
+        app.clone(),
+        accounts,
+        setting("APP_FOLDER", "/srv/homejuke/app").into(),
+        &setting("TRUSTED_PROXIES", ""),
+        setting("NCT_ADDRESS", "nct-proxy:5000"),
+    );
+    let gate = gate.unwrap_or_else(|reason| stop(reason));
+    let address = setting("WEB_ADDRESS", "0.0.0.0:8000");
+    let listener = bind(&address).await;
+    println!("HomeJuke is ready for browsers on {address}");
+    tokio::spawn(gate::serve(listener, gate::router(gate, router.clone())));
+}
+
+async fn listen(address: &str, router: Router) {
+    let listener = bind(address).await;
     println!("HomeJuke server listening on {address}");
     // Doesn't wait for open connections to end, since live updates never do.
     tokio::select! {
@@ -222,6 +265,19 @@ async fn main() {
         if let Err(reason) = result {
             eprintln!("The import stopped. {reason}");
             std::process::exit(1);
+        }
+        return;
+    }
+    if env::args().nth(1).as_deref() == Some("user") {
+        let arguments: Vec<String> = env::args().skip(2).collect();
+        let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+        let folder = setting("ACCOUNTS_FOLDER", "");
+        if folder.is_empty() {
+            stop("ACCOUNTS_FOLDER is not set.");
+        }
+        match accounts::command(folder.as_ref(), &arguments) {
+            Ok(done) => println!("{done}"),
+            Err(reason) => stop(reason),
         }
         return;
     }
@@ -323,6 +379,7 @@ async fn main() {
         .layer(DefaultBodyLimit::disable())
         .with_state(app);
 
+    open_gate(&last, &router).await;
     listen(&address, router).await;
     if triggers::has(&last, triggers::STOP) {
         triggers::fire(&last, triggers::STOP, &Value::Null);

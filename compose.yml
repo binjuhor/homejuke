@@ -34,9 +34,11 @@ services:
       interval: 2s
       retries: 30
 
-  # Has no login of its own, so never publish its port.
+  # HomeJuke itself: the web app, the login and everything behind it.
   server:
-    build: ./server
+    build:
+      context: .
+      dockerfile: server/Dockerfile
     restart: unless-stopped
     init: true
     read_only: true
@@ -51,9 +53,17 @@ services:
       - MYMPD_ADDRESS=none
       - DATA_FOLDER=/data
       - MUSIC_FOLDER=/music
+      - ACCOUNTS_FOLDER=/accounts
       - SCRIPTS_ADDRESS=scripts:8080
+      - SESSION_DAYS=${SESSION_DAYS:-30}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
+    ports:
+      # Only port 8000, since 8080 has no login. IPv4 only: Docker hides the addresses of IPv6 clients,
+      # and the login limit needs them.
+      - "0.0.0.0:${HTTP_PORT:-8085}:8000"
     volumes:
       - ./data/homejuke:/data
+      - ./data/accounts:/accounts
       - ${MUSIC_DIR:-./music}:/music:ro
       # Timers follow the clock of this machine.
       - type: bind
@@ -66,7 +76,8 @@ services:
   # Runs the scripts, which can do anything in here. Never give it accounts, tokens or the server's data.
   scripts:
     build:
-      context: ./server
+      context: .
+      dockerfile: server/Dockerfile
       target: scripts
     restart: unless-stopped
     init: true
@@ -90,32 +101,6 @@ services:
     volumes:
       # The whole folder, since Docker would create a missing token.txt as a folder.
       - ./data/nct:/config:ro
-
-  # Accounts, sessions and live updates.
-  auth:
-    build: ./auth
-    restart: unless-stopped
-    init: true
-    environment:
-      - SESSION_DAYS=${SESSION_DAYS:-30}
-      - SERVER_ADDRESS=server:8080
-    volumes:
-      - ./data/accounts:/data
-
-  # Serves the web app, and refuses every request without a session.
-  gateway:
-    build:
-      context: .
-      dockerfile: gateway/Dockerfile
-    restart: unless-stopped
-    depends_on:
-      - auth
-      - server
-    ports:
-      # IPv4 only: Docker hides the addresses of IPv6 clients, and the login limit needs them.
-      - "0.0.0.0:${HTTP_PORT:-8085}:8080"
-    environment:
-      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
 
 configs:
   speakers:

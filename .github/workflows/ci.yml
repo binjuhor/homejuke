@@ -31,7 +31,6 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
-      - run: docker build .
 
   setup:
     runs-on: ubuntu-latest
@@ -39,6 +38,7 @@ jobs:
       - uses: actions/checkout@v7
       - run: docker compose --profile nct config --quiet
       - run: docker build nct-proxy
+      - run: docker build -f server/Dockerfile .
 
   browser:
     runs-on: ubuntu-latest

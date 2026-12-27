@@ -6,7 +6,7 @@ You need Node.js 24 and a running HomeJuke. See [installing](install.md).
 
 ```bash
 npm install
-HOMEJUKE_GATEWAY=http://<server-ip>:8085 npm run dev
+HOMEJUKE_SERVER=http://<server-ip>:8085 npm run dev
 ```
 
 Open `http://localhost:5173/app/`. If the server is another machine, log in at `http://localhost:5173/login?next=app`.
@@ -28,7 +28,12 @@ e2e/run.sh 1 -g "timer"     # one copy, only some tests
 
 ## The server
 
-`server/` is written in Rust. It has no login, so it must stay behind `gateway/`, which asks `auth/` about every request. `compose.yml` runs it without myMPD. It can also run next to myMPD: then it takes over more with each of the settings below and passes on the rest.
+`server/` is written in Rust. It listens on two ports:
+
+- **8000 for browsers**, with the login and the web app. `gate.rs` checks every request: everything needs a session, and calls that aren't in its list of calls for everyone are refused to people who aren't admins. It needs `ACCOUNTS_FOLDER`, and only works without myMPD.
+- **8080 for the scripts container**, without a login. Never publish it.
+
+`compose.yml` runs the server without myMPD. It can also run next to myMPD: then it takes over more with each of the settings below and passes on the rest.
 
 ```bash
 cd server

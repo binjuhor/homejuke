@@ -7,7 +7,8 @@ name: homejuke-e2e
 services:
   fixtures:
     build:
-      context: ../../server
+      context: ../..
+      dockerfile: server/Dockerfile
       target: scripts
     user: root
     entrypoint: ["sh", "/fixtures.sh"]
@@ -33,12 +34,16 @@ services:
       retries: 30
 
   server:
-    build: ../../server
+    build:
+      context: ../..
+      dockerfile: server/Dockerfile
     init: true
     read_only: true
     depends_on:
       mpd:
         condition: service_healthy
+      nct-proxy:
+        condition: service_started
       scripts:
         condition: service_healthy
     environment:
@@ -46,15 +51,28 @@ services:
       - DATA_FOLDER=/data
       - MUSIC_FOLDER=/music
       - SCRIPTS_ADDRESS=scripts:8080
+      - ACCOUNTS_FOLDER=/accounts
+    command:
+      - sh
+      - -c
+      - |
+        for account in "tester admin" "guest user" "leaver user"; do
+            printf 'test-password\ntest-password\n' | homejuke-server user add $$account || exit 1
+        done
+        exec homejuke-server
+    ports:
+      - "127.0.0.1:${E2E_PORT:-18085}:8000"
     tmpfs:
       - /data:uid=1000,gid=1000
+      - /accounts:uid=1000,gid=1000
     volumes:
       - scripts:/data/scripts
       - music:/music:ro
 
   scripts:
     build:
-      context: ../../server
+      context: ../..
+      dockerfile: server/Dockerfile
       target: scripts
     init: true
     read_only: true
@@ -78,35 +96,6 @@ services:
     volumes:
       - ./fake-nct.py:/fake-nct.py:ro
       - music:/music:ro
-
-  auth:
-    build: ../../auth
-    init: true
-    environment:
-      - SERVER_ADDRESS=server:8080
-    tmpfs:
-      - /data:uid=1000,gid=1000
-    command:
-      - sh
-      - -c
-      - |
-        python - <<END
-        import auth, os
-        account = lambda role: {"password": auth.hash_password("test-password", os.urandom(16)), "role": role}
-        auth.save_users({"tester": account("admin"), "guest": account("user"), "leaver": account("user")})
-        END
-        exec python auth.py serve
-
-  gateway:
-    build:
-      context: ../..
-      dockerfile: gateway/Dockerfile
-    depends_on:
-      - auth
-      - server
-      - nct-proxy
-    ports:
-      - "127.0.0.1:${E2E_PORT:-18085}:8080"
 
 volumes:
   scripts:
