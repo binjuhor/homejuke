@@ -8,3 +8,6 @@ coverage/
 playwright-report/
 test-results/
 .DS_Store
+
+# Some people ignore docs/ in their global Git settings
+!/docs/
