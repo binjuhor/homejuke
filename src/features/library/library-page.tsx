@@ -13,6 +13,7 @@ import { PageLink, pathTo } from '../../lib/router';
 import { AddButton } from '../scripts/add-button';
 import { SmartPlaylistForm } from '../smart-playlists/smart-playlist-form';
 import { SongRow } from '../songs/song-row';
+import { UploadButton } from './upload-button';
 
 const TABS = ['playlists', 'albums', 'artists', 'genres', 'folders', 'recent'] as const;
 type Tab = (typeof TABS)[number];
@@ -159,7 +160,10 @@ export function LibraryPage({ tab: requested }: { tab: string | undefined }) {
   const tab = TABS.find((name) => name === requested) ?? 'playlists';
   return (
     <>
-      <h1 className="px-2 text-2xl font-bold">{t.library.title}</h1>
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-2 px-2">
+        <h1 className="text-2xl font-bold">{t.library.title}</h1>
+        <UploadButton folder="" />
+      </div>
       <PageTabs
         label={t.library.title}
         tabs={TABS}

@@ -17,7 +17,7 @@ use std::{
 
 const DAMAGED: &str = "This kind of file can't be changed, or it is damaged.";
 
-fn read(file: &Path) -> Result<TaggedFile, String> {
+pub fn read(file: &Path) -> Result<TaggedFile, String> {
     let song = Probe::open(file)
         .and_then(|probe| Ok(probe.guess_file_type()?))
         .and_then(Probe::read);
@@ -27,8 +27,8 @@ fn read(file: &Path) -> Result<TaggedFile, String> {
     })
 }
 
-fn explain(error: &Error) -> String {
-    eprintln!("Cannot change a song: {error}");
+pub fn explain(error: &Error) -> String {
+    eprintln!("Cannot save a song: {error}");
     match error.kind() {
         ErrorKind::PermissionDenied | ErrorKind::ReadOnlyFilesystem => {
             "HomeJuke may not change files in this folder. User 1000 needs permission to write there."
@@ -118,11 +118,11 @@ pub fn answer(music: &Path, call: &Value) -> Result<(), String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     /// Half a second of silence.
-    fn sound() -> Vec<u8> {
+    pub fn sound() -> Vec<u8> {
         let samples = vec![0u8; 8000];
         let mut file = b"RIFF".to_vec();
         file.extend((36 + samples.len() as u32).to_le_bytes());
