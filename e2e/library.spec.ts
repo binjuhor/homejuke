@@ -123,6 +123,8 @@ test('never removes the wrong song from an outdated playlist', async ({ page }) 
   await page.routeWebSocket('**/ws/**', () => {});
   await page.goto('/app/#/playlist/Evening%20%26%20co');
   await expect(main(page).getByRole('listitem')).toHaveCount(3);
+  // The page refreshes once more when its socket opens.
+  await page.waitForLoadState('networkidle');
   await api(page, 'PLAYLIST_CONTENT_RM_POSITIONS', { plist: 'Evening & co', positions: [0] });
   const removeSecond = main(page).getByRole('button', { name: 'Remove Second Song from the playlist' });
   await removeSecond.click();

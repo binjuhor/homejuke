@@ -1,5 +1,6 @@
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { showToast } from '../components/toasts';
+import { askScriptQuestion, type ScriptQuestion } from '../features/scripts/script-form-store';
 import { elapsedAt } from '../features/player/progress';
 import { call, formatServerMessage } from './client';
 import { currentSongQuery, optionsQuery, playerStateQuery, queueQuery, withArrivalTime } from './queries';
@@ -14,6 +15,13 @@ const ALBUMS_READY_MS = 500;
 async function refetch(client: QueryClient, queryKey: QueryKey): Promise<void> {
   await client.cancelQueries({ queryKey });
   await client.invalidateQueries({ queryKey });
+}
+
+/** After a break, anything may have changed, except covers and names, which are slow to load. */
+export async function refreshAll(client: QueryClient): Promise<void> {
+  await client.invalidateQueries({
+    predicate: ({ queryKey }) => !['cover', 'nct-info'].includes(String(queryKey[0])),
+  });
 }
 
 function applyState(client: QueryClient, state: PlayerState): void {
@@ -38,6 +46,7 @@ function isSame(known: TimedPlayerState, state: PlayerState): boolean {
     known.queueVersion === state.queueVersion &&
     known.volume === state.volume &&
     known.totalTime === state.totalTime &&
+    known.lastJukeboxError === state.lastJukeboxError &&
     Math.abs(elapsedAt(known, Date.now()) - state.elapsedTime) < 2
   );
 }
@@ -73,6 +82,8 @@ export function applyEvent(client: QueryClient, { method, params }: SocketEvent)
     }
     case 'update_options':
       void refetch(client, optionsQuery.queryKey);
+      // The jukebox turns itself off when it runs out of songs.
+      void refetch(client, ['jukebox']);
       break;
     case 'update_stored_playlist':
       for (const key of ['playlists', 'playlist-songs']) void refetch(client, [key]);
@@ -86,8 +97,20 @@ export function applyEvent(client: QueryClient, { method, params }: SocketEvent)
     case 'update_last_played':
       void refetch(client, ['recent']);
       break;
+    case 'update_outputs':
+      void refetch(client, ['outputs']);
+      break;
+    case 'update_jukebox':
+      void refetch(client, ['jukebox']);
+      break;
+    case 'update_home':
+      void refetch(client, ['home']);
+      break;
+    case 'script_dialog':
+      askScriptQuestion(params as ScriptQuestion);
+      break;
     case 'mpd_connected':
-      void client.invalidateQueries();
+      void refreshAll(client);
       break;
     case 'mpd_disconnected':
       client.setQueryData(optionsQuery.queryKey, { mpdConnected: false });

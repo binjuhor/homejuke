@@ -5,6 +5,7 @@ import { syncState } from './api/live-updates';
 import { App } from './app';
 import { showToast } from './components/toasts';
 import { applyTheme, savedTheme } from './lib/theme';
+import { rememberScrollPositions } from './lib/scroll-memory';
 import './styles.css';
 
 applyTheme(savedTheme());
@@ -17,10 +18,13 @@ const client: QueryClient = new QueryClient({
       // Some results show up later, such as a stream that turns out to be unplayable.
       setTimeout(() => void syncState(client), 1_000);
     },
-    onError: (error) => showToast(error.message, 'error'),
+    onError: (error, _variables, _result, mutation) => {
+      if (!mutation.meta?.shownInPlace) showToast(error.message, 'error');
+    },
   }),
 });
 
+rememberScrollPositions();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={client}>

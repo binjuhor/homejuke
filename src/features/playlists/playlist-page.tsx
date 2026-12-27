@@ -1,5 +1,5 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Trash2, X } from 'lucide-react';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Pencil, RefreshCw, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { ApiError, call } from '../../api/client';
 import { playlistSongs, playlistSongsQuery } from '../../api/library-queries';
@@ -11,8 +11,9 @@ import { QueryStatus } from '../../components/query-status';
 import { FAVOURITES } from '../../config';
 import { t } from '../../i18n';
 import { navigate, pathTo } from '../../lib/router';
-import { songTitle } from '../../lib/song-text';
+import { PinButton } from '../home/pin-button';
 import { CollectionHeader } from '../library/collection-header';
+import { SmartPlaylistForm } from '../smart-playlists/smart-playlist-form';
 import { SongRow } from '../songs/song-row';
 
 function PlaylistMenu({ name }: { name: string }) {
@@ -64,6 +65,46 @@ function PlaylistMenu({ name }: { name: string }) {
   );
 }
 
+function SmartPlaylistMenu({ name }: { name: string }) {
+  const client = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const rules = useQuery({
+    queryKey: ['smart-playlist', name],
+    queryFn: () => call('SMARTPLS_GET', { plist: name }),
+    enabled: editing,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const update = useMutation({
+    mutationFn: () => call('SMARTPLS_UPDATE', { plist: name }),
+    onSettled: () => client.invalidateQueries({ queryKey: ['playlist-songs', name] }),
+  });
+  return (
+    <>
+      <IconButton
+        icon={SlidersHorizontal}
+        size={18}
+        label={t.smartPlaylist.edit}
+        disabled={editing && !rules.data && !rules.isError}
+        onClick={() => setEditing(true)}
+      />
+      <IconButton
+        icon={RefreshCw}
+        size={18}
+        label={t.smartPlaylist.update}
+        disabled={update.isPending}
+        onClick={() => update.mutate()}
+      />
+      {editing && rules.isError && (
+        <span role="alert" className="self-center text-sm text-accent">
+          {rules.error.message}
+        </span>
+      )}
+      {editing && rules.data && <SmartPlaylistForm playlist={rules.data} onClose={() => setEditing(false)} />}
+    </>
+  );
+}
+
 export function PlaylistPage({ name }: { name: string }) {
   const client = useQueryClient();
   const query = useInfiniteQuery(playlistSongsQuery(name));
@@ -91,6 +132,14 @@ export function PlaylistPage({ name }: { name: string }) {
         subtitle={smart ? t.playlist.smart : undefined}
         add={songs.length > 0 ? (play) => call('QUEUE_APPEND_PLAYLISTS', { plists: [name], play }) : undefined}
       >
+        {query.isSuccess && (
+          <PinButton
+            name={name}
+            cmd="appendPlayQueue"
+            options={[smart ? 'smartpls' : 'plist', name]}
+          />
+        )}
+        {smart && <SmartPlaylistMenu name={name} />}
         {!isFavourites && query.isSuccess && <PlaylistMenu name={name} />}
       </CollectionHeader>
       {missing ? (
@@ -104,19 +153,24 @@ export function PlaylistPage({ name }: { name: string }) {
       )}
       <ul>
         {songs.map((song) => (
-          <SongRow key={`${song.Pos} ${song.uri}`} song={song}>
-            {/* Favourites are removed with the heart. */}
-            {!smart && !isFavourites && (
-              <IconButton
-                icon={X}
-                size={18}
-                label={t.playlist.removeSong(songTitle(song))}
-                // Positions shift after each removal, so wait for the updated list.
-                disabled={removeSong.isPending || query.isFetching}
-                onClick={() => removeSong.mutate(song)}
-              />
-            )}
-          </SongRow>
+          <SongRow
+            key={`${song.Pos} ${song.uri}`}
+            song={song}
+            action={(title) =>
+              // Favourites are removed with the heart.
+              !smart &&
+              !isFavourites && (
+                <IconButton
+                  icon={X}
+                  size={18}
+                  label={t.playlist.removeSong(title)}
+                  // Positions shift after each removal, so wait for the updated list.
+                  disabled={removeSong.isPending || query.isFetching}
+                  onClick={() => removeSong.mutate(song)}
+                />
+              )
+            }
+          />
         ))}
       </ul>
       <LoadMore query={query} />

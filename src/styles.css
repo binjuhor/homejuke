@@ -33,7 +33,7 @@
 @layer base {
   /* Keep focused elements clear of the fixed header and player bar. */
   html {
-    scroll-padding: 5rem 0 8rem;
+    scroll-padding: 5rem 0 9rem;
   }
   body {
     @apply bg-canvas text-ink antialiased;
@@ -67,6 +67,11 @@
   cursor: pointer;
   touch-action: none;
 }
+@media (pointer: coarse) {
+  .slider {
+    height: 44px;
+  }
+}
 .slider:disabled {
   cursor: default;
 }
@@ -94,4 +99,11 @@
 /* Colours derived from the song, so every song without a cover still looks distinct. */
 .song-gradient {
   background: linear-gradient(135deg, hsl(var(--hue) 55% 42%), hsl(calc(var(--hue) + 55) 50% 26%));
+}
+
+/* Tables from widget scripts, whose own class names aren't used. */
+.widget th,
+.widget td {
+  padding: 0.25rem 0.75rem;
+  text-align: left;
 }

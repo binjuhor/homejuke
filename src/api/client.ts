@@ -46,6 +46,9 @@ export async function call<M extends keyof Methods>(method: M, ...[params]: Args
     goToLogin();
     throw new ApiError(t.errors.sessionEnded);
   }
+  if (response.status === 403) {
+    throw new ApiError(t.errors.adminOnly);
+  }
   if (!response.ok) {
     throw new ApiError(t.errors.http(response.status));
   }

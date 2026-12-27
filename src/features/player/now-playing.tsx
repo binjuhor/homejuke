@@ -3,7 +3,8 @@ import { currentSongQuery, playerStateQuery } from '../../api/queries';
 import { Cover, hueStyle } from '../../components/cover';
 import { t } from '../../i18n';
 import { songArtist, songTitle } from '../../lib/song-text';
-import { FavouriteButton, PlaylistButton } from '../songs/song-buttons';
+import { DetailsLink, FavouriteButton, PlaylistButton } from '../songs/song-buttons';
+import { useNamedSong } from '../songs/use-named-song';
 import { ModeButtons, PlayButton } from './controls';
 import { VolumeControl } from './volume-control';
 
@@ -11,7 +12,7 @@ const stateLabel = { play: t.player.nowPlaying, pause: t.player.paused, stop: t.
 
 export function NowPlaying() {
   const { data: state } = useQuery(playerStateQuery);
-  const { data: song } = useQuery(currentSongQuery);
+  const song = useNamedSong(useQuery(currentSongQuery).data);
   const hasSong = Boolean(song?.uri);
   return (
     <section
@@ -34,6 +35,7 @@ export function NowPlaying() {
               <div className="mt-3 -ml-2 flex">
                 <FavouriteButton uri={song.uri} title={songTitle(song)} className="text-white hover:text-white" />
                 <PlaylistButton uri={song.uri} title={songTitle(song)} className="text-white hover:text-white" />
+                <DetailsLink uri={song.uri} title={songTitle(song)} className="text-white" />
               </div>
             )}
           </div>

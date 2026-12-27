@@ -1,14 +1,17 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ChevronRight, Folder, Heart, ListMusic, Sparkles } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { albumsQuery, folderQuery, playlistsQuery, recentQuery, tagsQuery } from '../../api/library-queries';
 import type { BrowseTag } from '../../api/types';
 import { Cover } from '../../components/cover';
 import { LoadMore } from '../../components/load-more';
+import { PageTabs } from '../../components/page-tabs';
 import { QueryStatus } from '../../components/query-status';
 import { FAVOURITES } from '../../config';
 import { t } from '../../i18n';
 import { PageLink, pathTo } from '../../lib/router';
+import { AddButton } from '../scripts/add-button';
+import { SmartPlaylistForm } from '../smart-playlists/smart-playlist-form';
 import { SongRow } from '../songs/song-row';
 
 const TABS = ['playlists', 'albums', 'artists', 'genres', 'folders', 'recent'] as const;
@@ -53,8 +56,13 @@ export function AlbumGrid({ expression, emptyText }: { expression?: string; empt
 function Playlists() {
   const playlists = useQuery(playlistsQuery);
   const others = playlists.data?.filter((playlist) => playlist.uri !== FAVOURITES) ?? [];
+  const [adding, setAdding] = useState(false);
   return (
     <>
+      <AddButton icon={Sparkles} onClick={() => setAdding(true)}>
+        {t.smartPlaylist.add}
+      </AddButton>
+      {adding && <SmartPlaylistForm playlist={null} onClose={() => setAdding(false)} />}
       <ul>
         <LinkRow href={pathTo('playlist', FAVOURITES)} icon={<Heart size={18} />}>
           {FAVOURITES}
@@ -152,20 +160,13 @@ export function LibraryPage({ tab: requested }: { tab: string | undefined }) {
   return (
     <>
       <h1 className="px-2 text-2xl font-bold">{t.library.title}</h1>
-      <nav aria-label={t.library.title} className="my-4 flex gap-2 overflow-x-auto px-2 py-1">
-        {TABS.map((name) => (
-          <PageLink
-            key={name}
-            href={pathTo('library', name)}
-            aria-current={name === tab ? 'page' : undefined}
-            className={`shrink-0 rounded-full px-4 py-2 text-sm ${
-              name === tab ? 'bg-ink font-semibold text-canvas' : 'bg-surface'
-            }`}
-          >
-            {t.library.tabs[name]}
-          </PageLink>
-        ))}
-      </nav>
+      <PageTabs
+        label={t.library.title}
+        tabs={TABS}
+        current={tab}
+        names={t.library.tabs}
+        hrefOf={(name) => pathTo('library', name)}
+      />
       {renderTab(tab)}
     </>
   );
