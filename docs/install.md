@@ -31,7 +31,7 @@ sudo chown 1000:1000 music data/accounts data/homejuke data/nct
 
 ```bash
 docker compose up -d --build
-docker compose exec auth python auth.py add <username>
+docker compose exec server homejuke-server user add <username>
 ```
 
 It asks for a password of at least 10 characters. The first account is an administrator.
@@ -69,10 +69,10 @@ After changing the token, run `docker compose restart nct-proxy`.
 ## Users
 
 ```bash
-docker compose exec auth python auth.py list
-docker compose exec auth python auth.py add <username>          # add, or change the password
-docker compose exec auth python auth.py role <username> admin   # or: user
-docker compose exec auth python auth.py remove <username>
+docker compose exec server homejuke-server user list
+docker compose exec server homejuke-server user add <username>          # add, or change the password
+docker compose exec server homejuke-server user role <username> admin   # or: user
+docker compose exec server homejuke-server user remove <username>
 ```
 
 Changes apply immediately. Changing a password or removing a user also ends their sessions.
@@ -92,7 +92,7 @@ Only make people admins if you trust them: scripts run commands inside the `scri
 git pull
 docker compose pull --ignore-buildable
 docker compose build --pull
-docker compose up -d
+docker compose up -d --remove-orphans
 ```
 
 If YouTube downloads fail, `yt-dlp` is probably outdated: run `docker compose build --pull --no-cache scripts`, then `docker compose up -d`.
@@ -125,9 +125,9 @@ Ratings, play counts and playlists are in MPD. To keep them, stop your old MPD a
 |---|---|
 | No sound, or `Failed to open ALSA device` | Recheck step 2, then run `docker compose up -d`. Check the volume of the computer with `alsamixer`. |
 | `Device or resource busy` | Another program is using the sound card. Find it with `sudo fuser -v /dev/snd/*`. |
-| Permission errors in the logs, or every page returns 500 | Repeat step 3, then run `docker compose restart`. |
+| Permission errors in the logs, or `server` keeps restarting | Repeat step 3, then run `docker compose restart`. |
 | NCT links fail | The token may have expired, or the link is unavailable. Replace the token and look at `docker compose logs nct-proxy`. |
 | Login says 429 | Too many attempts. Wait a minute and try again. |
 | `Failed to create Avahi client` in the `mpd` logs | Harmless. |
 
-Never publish the ports of `server`, `scripts`, `mpd` or `nct-proxy`. They have no login of their own.
+Never publish port 8080 of `server`, or any port of `scripts`, `mpd` or `nct-proxy`. They have no login.

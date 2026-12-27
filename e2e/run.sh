@@ -20,7 +20,7 @@ run_share() {
     shift
     # Old scripts and songs would still be there otherwise.
     stack "$number" down -v
-    stack "$number" up -d --build --wait gateway || { echo "Error: the stack did not start"; stack "$number" logs --tail 15; return 1; }
+    stack "$number" up -d --build --wait server || { echo "Error: the stack did not start"; stack "$number" logs --tail 15; return 1; }
     HOMEJUKE_E2E_URL="http://127.0.0.1:$((18084 + number))" HOMEJUKE_E2E_OUTPUT="test-results/$number" \
         npx playwright test --reporter=line --shard="$number/$copies" "$@"
 }

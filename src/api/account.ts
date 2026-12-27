@@ -18,7 +18,7 @@ export const accountQuery = queryOptions({
   staleTime: 60_000,
 });
 
-/** Only decides what to show. The gateway refuses what a person may not do. */
+/** Only decides what to show. The server refuses what a person may not do. */
 export function useIsAdmin(): boolean {
   return useQuery(accountQuery).data?.role === 'admin';
 }

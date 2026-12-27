@@ -71,10 +71,12 @@ test.describe('someone without admin rights', () => {
       '//api/..%2Fdefault',
       `${baseURL}/api/..`,
     ];
+    paths.push('//api/default', '/api//default');
     for (const path of paths) expect(await sendRaw(request, baseURL!, path, json, body), path).toBe(400);
-    for (const path of ['/api/default', '//api/default', '/%61pi/default', '/api//default']) {
-      expect(await sendRaw(request, baseURL!, path, json, body), path).toBe(403);
-    }
+    expect(await sendRaw(request, baseURL!, '/api/default', json, body)).toBe(403);
+    expect(await sendRaw(request, baseURL!, '/%61pi/default', json, body)).toBe(404);
+    // Only for the program that runs the scripts.
+    expect(await sendRaw(request, baseURL!, '/script-message', json, body)).toBe(404);
     const allowed = JSON.stringify(call('PLAYER_STATE'));
     expect(await sendRaw(request, baseURL!, '/api/default', json, allowed)).toBe(200);
   });
@@ -102,7 +104,7 @@ test('a link on another site can’t run a script', async ({ page, request, base
   for (const path of ['/script/x%2f..%2f..%2fa/Widget', '/script/../a/Widget']) {
     expect(await sendRaw(request, baseURL!, path, navigation), path).toBe(400);
   }
-  expect(await sendRaw(request, baseURL!, '/%73cript/default/Widget', navigation)).toBe(403);
+  expect(await sendRaw(request, baseURL!, '/%73cript/default/Widget', navigation)).toBe(404);
 });
 
 test('other sites can’t send calls in a form', async ({ request }) => {

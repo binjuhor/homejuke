@@ -2,10 +2,10 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
-// Paths served by the gateway. Log in at the gateway's own port once: cookies
+// Paths served by the server. Log in at the server's own port once: cookies
 // ignore ports, so the session also works on the dev server.
-const gateway = process.env.HOMEJUKE_GATEWAY ?? 'http://localhost:8085';
-const gatewayPaths = ['/api', '/albumart', '/playlistart', '/assets', '/nct-info', '/me', '/proxy', '/script', '/login', '/logout'];
+const server = process.env.HOMEJUKE_SERVER ?? 'http://localhost:8085';
+const serverPaths = ['/api', '/albumart', '/playlistart', '/assets', '/nct-info', '/me', '/proxy', '/script', '/login', '/logout'];
 
 export default defineConfig({
   base: '/app/',
@@ -15,8 +15,8 @@ export default defineConfig({
   build: { assetsInlineLimit: 0 },
   server: {
     proxy: {
-      ...Object.fromEntries(gatewayPaths.map((path) => [path, { target: gateway }])),
-      '/ws': { target: gateway, ws: true },
+      ...Object.fromEntries(serverPaths.map((path) => [path, { target: server }])),
+      '/ws': { target: server, ws: true },
     },
   },
   test: { environment: 'jsdom', include: ['src/**/*.test.{ts,tsx}'] },

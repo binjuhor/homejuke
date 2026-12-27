@@ -1,7 +1,8 @@
 //! Live updates. Those about the player and the queue come from here, all others from myMPD if it is there.
 
-use crate::{App, ask_mympd, scripts};
+use crate::{App, ask_mympd, gate::Watch, scripts};
 use axum::{
+    Extension,
     extract::{
         State,
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -38,10 +39,25 @@ const OURS_WITH_JUKEBOX: [&str; 2] = ["update_options", "update_jukebox"];
 /// Live updates after which the jukebox may have turned itself off.
 const JUKEBOX_NEWS: [&str; 3] = ["update_options", "update_jukebox", "notify"];
 
-pub async fn connect(State(app): State<App>, upgrade: WebSocketUpgrade) -> Response {
+pub async fn connect(
+    State(app): State<App>,
+    session: Option<Extension<Watch>>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let ended = async move {
+        match session {
+            Some(Extension(session)) => session.ended().await,
+            None => pending().await,
+        }
+    };
     upgrade
         .max_message_size(MAX_MESSAGE)
-        .on_upgrade(|socket| async move { relay(app, socket).await })
+        .on_upgrade(|socket| async move {
+            tokio::select! {
+                () = relay(app, socket) => {}
+                () = ended => {}
+            }
+        })
 }
 
 fn method(event: &Value) -> &str {

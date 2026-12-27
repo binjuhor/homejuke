@@ -24,7 +24,7 @@ You need a Linux computer with a sound card, and Docker with the Compose plugin.
 ```bash
 cp .env.example .env
 docker compose up -d --build
-docker compose exec auth python auth.py add <username>
+docker compose exec server homejuke-server user add <username>
 ```
 
 Then open `http://<server-ip>:8085`.
