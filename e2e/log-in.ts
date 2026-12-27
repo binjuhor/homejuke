@@ -4,6 +4,9 @@ export const account = { username: 'tester', password: 'test-password' };
 /** Has no admin rights. */
 export const guest = { username: 'guest', password: 'test-password' };
 
+/** Free to log out everywhere, since no other test uses it. */
+export const leaver = { username: 'leaver', password: 'test-password' };
+
 const OUTPUT = process.env.HOMEJUKE_E2E_OUTPUT ?? 'test-results';
 export const sessionOf = ({ username }: { username: string }) => `${OUTPUT}/session-${username}.json`;
 

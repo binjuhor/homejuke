@@ -149,7 +149,7 @@ test('two browsers stay in sync', async ({ page, context }) => {
   await expect(queueRows(other)).toHaveCount(4);
   await page.getByRole('button', { name: 'Remove Second Song from the queue' }).click();
   await expect(queueRows(other)).toHaveCount(3, { timeout: 1500 });
-  await page.getByRole('button', { name: /^Play Bài hát thứ ba$/ }).click();
+  await page.getByRole('button', { name: /^Play Bài hát thứ ba (?!next)/ }).click();
   await expect(other.getByRole('heading', { level: 1 })).toHaveText('Bài hát thứ ba', { timeout: 1500 });
   await api(page, 'PLAYER_VOLUME_SET', { volume: 33 });
   await expect(bar(other).getByRole('slider', { name: 'Volume' })).toHaveValue('33', { timeout: 1500 });

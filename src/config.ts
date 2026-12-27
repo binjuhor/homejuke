@@ -5,4 +5,5 @@ export const PARTITION = 'default';
 export const FAVOURITES = 'Favourites';
 export const LOGIN_URL = '/login?next=app';
 export const LOGOUT_URL = '/logout?next=app';
-export const CLASSIC_URL = '/';
+export const LOGOUT_EVERYWHERE_URL = '/logout?next=app&all=1';
+export const CLASSIC_URL = '/?classic=1';

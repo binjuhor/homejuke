@@ -96,7 +96,10 @@ test('never replaces a script that was changed somewhere else', async ({ page })
   expect((await api(page, 'SCRIPT_GET', { script: 'Made here' })).result.content).toBe('return "theirs"');
   await save(page);
   await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
-  expect((await api(page, 'SCRIPT_GET', { script: 'Made here' })).result.content).toBe('return "mine"');
+  // The button is also disabled while saving.
+  await expect
+    .poll(async () => (await api(page, 'SCRIPT_GET', { script: 'Made here' })).result.content)
+    .toBe('return "mine"');
 });
 
 test('never brings back a deleted timer', async ({ page }) => {
@@ -136,7 +139,7 @@ test('shares scripts with classic myMPD in both directions', async ({ page, cont
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Made here');
 
   const classic = await context.newPage();
-  await classic.goto('/');
+  await classic.goto('/?classic=1');
   await classic.waitForFunction(() => 'showEditScriptModal' in window && document.querySelector('#modalScriptsList tbody tr') !== null);
   await classic.evaluate(() => (window as any).showEditScriptModal('Made here'));
   await expect(classic.locator('#modalScriptsContentInput')).toHaveValue('return "from HomeJuke"');

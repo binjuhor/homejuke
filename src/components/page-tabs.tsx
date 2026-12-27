@@ -17,7 +17,7 @@ export function PageTabs<T extends string>({ label, tabs, current, names, hrefOf
           key={tab}
           href={hrefOf(tab)}
           aria-current={tab === current ? 'page' : undefined}
-          className={`shrink-0 rounded-full px-4 py-2 text-sm ${
+          className={`flex min-h-11 shrink-0 items-center rounded-full px-4 text-sm md:min-h-9 ${
             tab === current ? 'bg-ink font-semibold text-canvas' : 'bg-surface'
           }`}
         >

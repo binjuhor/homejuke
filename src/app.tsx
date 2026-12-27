@@ -17,7 +17,9 @@ import { AlbumPage, FolderPage, TagPage } from './features/library/detail-pages'
 import { LibraryPage } from './features/library/library-page';
 import { SearchPage } from './features/library/search-page';
 import { NowPlaying } from './features/player/now-playing';
+import { useKeyboard } from './features/player/keyboard';
 import { PlayerBar } from './features/player/player-bar';
+import { PlayingPage } from './features/player/playing-page';
 import { PlaylistPage } from './features/playlists/playlist-page';
 import { Queue } from './features/queue/queue';
 import { RadioPage } from './features/radio/radio-page';
@@ -107,6 +109,7 @@ function scriptPage(page: 'scripts' | 'script', first?: string, second?: string)
 function pageFor([page, first, second]: string[]): { section: MainPage | 'settings'; content: ReactNode } {
   if (page === 'search') return { section: 'search', content: <SearchPage text={first ?? ''} /> };
   if (page === 'scripts' || page === 'script') return { section: 'scripts', content: scriptPage(page, first, second) };
+  if (page === 'playing') return { section: 'home', content: <PlayingPage /> };
   if (page === 'radio') return { section: 'radio', content: <RadioPage tab={first} /> };
   if (page === 'settings') return { section: 'settings', content: <SettingsPage tab={first} /> };
   if (page === 'song' && first) return { section: 'library', content: <SongPage key={first} uri={first} /> };
@@ -122,11 +125,14 @@ function pageFor([page, first, second]: string[]): { section: MainPage | 'settin
 
 export function App() {
   const hash = useHash();
-  const { section, content } = pageFor(parsePath(hash));
+  const path = parsePath(hash);
+  const { section, content } = pageFor(path);
+  const playing = path[0] === 'playing';
   const connected = useLiveUpdates();
   const { data: options } = useQuery(optionsQuery);
   useStreamLength();
   useDocumentTitle();
+  useKeyboard();
   const problem = !connected
     ? t.connection.reconnecting
     : options?.mpdConnected === false
@@ -137,26 +143,28 @@ export function App() {
       <header className="sticky top-0 z-20 border-b border-line bg-canvas">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 md:px-6">
           <span className="flex items-center gap-2 text-lg font-bold">
-            <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className="size-7" />
-            <span className="max-sm:sr-only">{APP_NAME}</span>
+            <img src={`${import.meta.env.BASE_URL}icons/icon.svg`} alt="" className="size-7" />
+            {APP_NAME}
           </span>
-          <MainNav current={section} />
+          <MainNav current={section} place="top" />
           <UserMenu />
         </div>
         <div role="status">
           {problem && <p className="bg-accent px-4 py-2 text-center text-sm text-on-accent">{problem}</p>}
         </div>
       </header>
-      <main className="mx-auto max-w-6xl pb-40 md:px-6">
+      <main className="mx-auto max-w-6xl pb-44 md:px-6 md:pb-32">
         {/* Stays in place on other pages, so a download in progress isn't forgotten. */}
-        <div hidden={section !== 'home'}>
+        <div hidden={section !== 'home' || playing}>
           <AddLink />
         </div>
         <ErrorBoundary page={hash}>
-          {section === 'home' ? content : <div className="py-6 max-md:px-2">{content}</div>}
+          {section === 'home' && !playing ? content : <div className="py-6 max-md:px-2">{content}</div>}
         </ErrorBoundary>
       </main>
-      <PlayerBar />
+      <PlayerBar hidden={playing}>
+        <MainNav current={section} place="bottom" />
+      </PlayerBar>
       <ScriptForm />
       <Toasts />
     </>

@@ -33,7 +33,7 @@
 @layer base {
   /* Keep focused elements clear of the fixed header and player bar. */
   html {
-    scroll-padding: 5rem 0 8rem;
+    scroll-padding: 5rem 0 9rem;
   }
   body {
     @apply bg-canvas text-ink antialiased;
@@ -66,6 +66,11 @@
     center / 100% 4px no-repeat;
   cursor: pointer;
   touch-action: none;
+}
+@media (pointer: coarse) {
+  .slider {
+    height: 44px;
+  }
 }
 .slider:disabled {
   cursor: default;

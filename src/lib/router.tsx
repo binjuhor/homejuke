@@ -51,3 +51,12 @@ export function PageLink({ onClick, ...props }: ComponentProps<'a'>) {
     />
   );
 }
+
+/** Pages opened here, so going back never leaves the app. */
+let opened = 0;
+window.addEventListener('hashchange', () => opened++);
+
+export function goBack(): void {
+  if (opened > 0) window.history.back();
+  else navigate('#/', { replace: true });
+}

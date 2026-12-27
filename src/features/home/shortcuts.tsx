@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useIsAdmin } from '../../api/account';
 import type { HomeIcon } from '../../api/types';
 import { showToast } from '../../components/toasts';
+import { CLASSIC_URL } from '../../config';
 import { t } from '../../i18n';
 import { scriptsQuery } from '../scripts/scripts-query';
 import { useRunScript } from '../scripts/use-run-script';
@@ -46,7 +47,7 @@ function Tile({ icon }: { icon: HomeIcon }) {
     const title = action.kind === 'classic' ? t.shortcuts.classicOnly : undefined;
     return (
       <a
-        href={action.kind === 'link' ? action.href : '/'}
+        href={action.kind === 'link' ? action.href : CLASSIC_URL}
         target="_blank"
         rel="noreferrer"
         title={title}

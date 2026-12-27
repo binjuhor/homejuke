@@ -4,6 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { GripVertical, ListStart, Trash2, Volume2 } from 'lucide-react';
 import { call } from '../../api/client';
 import type { QueueSong } from '../../api/types';
+import { ActionTitle } from '../../components/action-title';
 import { Cover } from '../../components/cover';
 import { IconButton } from '../../components/icon-button';
 import { t } from '../../i18n';
@@ -47,19 +48,18 @@ export function QueueRow({ song: listed, current, random }: Props) {
         {...attributes}
         {...listeners}
         aria-label={t.queue.move(title)}
-        className="grid h-14 w-8 shrink-0 cursor-grab touch-none place-items-center text-muted"
+        className="grid h-14 w-8 max-md:w-11 shrink-0 cursor-grab touch-none place-items-center text-muted"
       >
         <GripVertical size={16} aria-hidden />
       </button>
       <button
         type="button"
-        aria-label={t.queue.playSong(title)}
         onClick={() => play.mutate()}
         className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left"
       >
         <Cover uri={song.uri} small className="size-10 rounded" />
         <span className="min-w-0 flex-1 text-sm">
-          <span className={`block truncate font-medium ${current ? 'text-accent' : ''}`}>{title}</span>
+          <span className={`block truncate font-medium ${current ? 'text-accent' : ''}`}><ActionTitle action={t.queue.playSong} title={title} /></span>
           <span className="block truncate text-muted">{songArtist(song)}</span>
         </span>
         {current && <Volume2 size={16} className="shrink-0 text-accent" aria-hidden />}

@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { call } from '../../api/client';
 import { optionsQuery, playerStateQuery } from '../../api/queries';
 import type { PlayerOptions, PlayState, SettingValues } from '../../api/types';
 import { IconButton } from '../../components/icon-button';
 import { t } from '../../i18n';
 
-function togglePlay(state: PlayState | undefined): Promise<unknown> {
+export function togglePlay(state: PlayState | undefined): Promise<unknown> {
   if (state === 'play') return call('PLAYER_PAUSE');
   return call(state === 'pause' ? 'PLAYER_RESUME' : 'PLAYER_PLAY');
 }
@@ -23,7 +24,7 @@ export function PlayButton({ large = false }: { large?: boolean }) {
       size={large ? 28 : 20}
       disabled={!state?.queueLength}
       onClick={() => toggle.mutate()}
-      className={`bg-accent text-on-accent hover:text-on-accent hover:brightness-110 disabled:hover:text-on-accent ${large ? 'size-16' : ''}`}
+      className={`bg-accent text-on-accent hover:text-on-accent hover:brightness-110 disabled:hover:text-on-accent ${large ? 'size-16 max-md:size-16' : ''}`}
     />
   );
 }
@@ -56,7 +57,8 @@ const nextRepeat: Record<RepeatMode, SettingValues> = {
   one: { repeat: false, single: '0' },
 };
 
-export function ModeButtons() {
+/** Random order and repeat, with other controls between them if given. */
+export function ModeButtons({ children }: { children?: ReactNode }) {
   const client = useQueryClient();
   const { data: options } = useQuery(optionsQuery);
   const change = useMutation({
@@ -76,6 +78,7 @@ export function ModeButtons() {
         onClick={() => change.mutate({ random: !random })}
         className={random ? 'text-accent' : 'text-muted'}
       />
+      {children}
       <IconButton
         icon={repeat === 'one' ? Repeat1 : Repeat}
         label={t.player.repeat[repeat]}

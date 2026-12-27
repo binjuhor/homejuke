@@ -3,6 +3,7 @@ import { ExternalLink, Heart, ListPlus, Pencil, Plus, Search } from 'lucide-reac
 import { type ReactNode, useDeferredValue, useState } from 'react';
 import { ApiError, call } from '../../api/client';
 import type { Station } from '../../api/types';
+import { ActionTitle } from '../../components/action-title';
 import { Dialog, fieldClass } from '../../components/dialog';
 import { IconButton } from '../../components/icon-button';
 import { LoadMore } from '../../components/load-more';
@@ -68,14 +69,15 @@ function StationRow({ station, action }: { station: Station; action?: ReactNode 
     <li className="flex items-center gap-1 rounded-lg pl-2 hover:bg-surface">
       <button
         type="button"
-        aria-label={t.song.play(name)}
         disabled={play.isPending}
         onClick={() => play.mutate(true)}
         className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left"
       >
         <StationImage image={station.Image} name={name} />
         <span className="min-w-0 flex-1 text-sm">
-          <span className="block truncate font-medium">{name}</span>
+          <span className="block truncate font-medium">
+            <ActionTitle action={t.song.play} title={name} />
+          </span>
           <span className="block truncate text-muted">{details}</span>
         </span>
       </button>
@@ -88,7 +90,7 @@ function StationRow({ station, action }: { station: Station; action?: ReactNode 
             rel="noreferrer"
             aria-label={t.radio.website(name)}
             title={t.radio.website(name)}
-            className="grid size-11 place-items-center rounded-full hover:text-ink max-sm:hidden"
+            className="grid size-11 place-items-center rounded-full hover:text-ink"
           >
             <ExternalLink size={18} aria-hidden />
           </a>

@@ -42,7 +42,7 @@ export function Toasts() {
   return (
     <div
       role="status"
-      className="pointer-events-none fixed inset-x-4 bottom-28 z-40 flex flex-col items-center gap-2 md:items-end"
+      className="pointer-events-none fixed inset-x-4 bottom-36 z-40 md:bottom-24 flex flex-col items-center gap-2 md:items-end"
     >
       {visible.map(({ id, text, kind }) => (
         <div
