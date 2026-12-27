@@ -10,6 +10,9 @@ const HELPERS = [
 // The server uses the address as the title until MPD has read a name from the stream. YouTube never sends one.
 const helperOf = (song: CurrentSong) => HELPERS.find(({ stream }) => stream.test(song.Title ?? ''));
 
+/** Whether a song was added by a link, and isn't a file or a radio station. */
+export const isFromLink = (uri: string) => HELPERS.some(({ stream }) => stream.test(uri));
+
 /** Where to ask for the name of a song from a link, or null if it is known. */
 export function nameSource(song: CurrentSong | undefined): string | null {
   const helper = song && helperOf(song);

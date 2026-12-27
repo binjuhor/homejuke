@@ -286,6 +286,26 @@ async fn check(app: &App, scripts: &Scripts, content: &str) -> Result<(), Proble
     }
 }
 
+/// Changes the title and artist inside a song. Only the program for scripts can write to the music folder.
+pub async fn change_tags(app: &App, change: &Value) -> Result<(), Problem> {
+    let failed = |reason: &str| Problem::new("database", reason);
+    let Some(scripts) = &app.scripts else {
+        return Err(failed("The song could not be changed right now."));
+    };
+    let reply = post(app, &scripts.runner, "rename", change.to_string()).await;
+    let reply = reply.map_err(|reason| failed(&reason))?;
+    match reply.status() {
+        StatusCode::OK => Ok(()),
+        StatusCode::UNPROCESSABLE_ENTITY => {
+            let reason = to_bytes(reply.into_body(), MAX_OUTPUT).await;
+            Err(failed(&String::from_utf8_lossy(
+                &reason.unwrap_or_default(),
+            )))
+        }
+        _ => Err(failed("The song could not be changed right now.")),
+    }
+}
+
 /// SCRIPT_...
 pub async fn answer(app: &App, method: &str, params: &Params<'_>) -> Outcome {
     let Some(scripts) = &app.scripts else {

@@ -110,6 +110,7 @@ export function applyEvent(client: QueryClient, { method, params }: SocketEvent)
       askScriptQuestion(params as ScriptQuestion);
       break;
     case 'mpd_connected':
+    case 'update_names':
       void refreshAll(client);
       break;
     case 'mpd_disconnected':

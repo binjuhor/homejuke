@@ -5,6 +5,7 @@ use crate::{
     api::{OK, Outcome, Params, Problem, Reply, mpd_options},
     filter::{Filter, looks_right},
     mpd::{self, Command, Error, Pairs},
+    names,
     radio::{self, Directory},
     song,
     store::{Kind, Store},
@@ -527,6 +528,7 @@ pub async fn jukebox(app: &App, method: &str, params: &Params<'_>) -> Outcome {
                     None => song::in_list(&entry.song, &fields),
                 };
                 item.insert("Pos".into(), json!(position));
+                names::show(app, &mut item);
                 data.push(Value::Object(item));
             }
             Ok(Reply::Data(json!({

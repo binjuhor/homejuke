@@ -79,7 +79,7 @@ Changes apply immediately. Changing a password or removing a user also ends thei
 | Role | Can do |
 |---|---|
 | `admin` | Everything |
-| `user` | Play music, change the queue and playlists, and run scripts. Can't change scripts, timers, triggers, the home page or settings |
+| `user` | Play music, change the queue and playlists, and run scripts. Can't change scripts, names of songs, timers, triggers, the home page or settings |
 
 The first account is an admin and later ones are users, unless you add `admin` at the end of the `add` command.
 

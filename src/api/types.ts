@@ -322,6 +322,7 @@ export interface Methods {
   CONNECTION_SAVE: { params: SettingValues; result: unknown };
   STATS: { params: NoParams; result: Stats };
   /** An empty address means the whole library. */
+  SONG_RENAME: { params: { uri: string; title: string; artist: string }; result: unknown };
   DATABASE_UPDATE: { params: { uri: string }; result: unknown };
   DATABASE_RESCAN: { params: { uri: string }; result: unknown };
   CACHES_CREATE: { params: { force: boolean }; result: unknown };

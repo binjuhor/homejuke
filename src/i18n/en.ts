@@ -286,6 +286,16 @@ export const en = {
     addToPlaylist: (title: string) => `Add ${title} to a playlist`,
     addFavourite: (title: string) => `Add ${title} to favourites`,
     removeFavourite: (title: string) => `Remove ${title} from favourites`,
+    name: {
+      edit: 'Edit name',
+      editOf: (title: string) => `Edit the name of ${title}`,
+      title: 'Title',
+      artist: 'Artist',
+      save: 'Save',
+      saved: 'Saved the new name.',
+      fileHint: 'This changes the song file itself. Its file name stays the same.',
+      linkHint: 'Only HomeJuke uses this name. Leave the title empty to go back to the original name.',
+    },
   },
   collection: {
     play: 'Play now',

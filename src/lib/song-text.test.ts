@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { nameSource, songTitle } from './song-text';
+import { isFromLink, nameSource, songTitle } from './song-text';
 
 const nct = 'http://nct-proxy:5000/stream?url=https%3A%2F%2Fwww.nct.vn%2Fsong%2Fabc';
 const youtube = 'http://youtube-proxy:5000/stream?id=dQw4w9WgXcQ';
@@ -16,4 +16,9 @@ it('never shows an address of a helper as the title', () => {
   expect(songTitle({ uri: youtube, Title: youtube })).toBe('YouTube video');
   expect(songTitle({ uri: nct, Title: 'Known' })).toBe('Known');
   expect(songTitle({ uri: 'folder/one.mp3' })).toBe('one.mp3');
+});
+
+it('tells songs from links apart from files and stations', () => {
+  expect([nct, youtube].map(isFromLink)).toEqual([true, true]);
+  expect(['one.mp3', 'https://example.com/stream?id=dQw4w9WgXcQ'].map(isFromLink)).toEqual([false, false]);
 });

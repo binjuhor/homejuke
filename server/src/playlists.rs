@@ -6,7 +6,7 @@ use crate::{
     ask_mympd,
     library::total,
     mpd::{self, Command, Error},
-    smart, song,
+    names, smart, song,
     store::Kind,
 };
 use serde_json::{Value, json};
@@ -162,6 +162,7 @@ async fn content(app: &App, params: &Params<'_>) -> Outcome {
         .map(|(song, position)| {
             let mut song = song::in_list(song, &fields);
             song.insert("Pos".into(), json!(position));
+            names::show(app, &mut song);
             Value::Object(song)
         })
         .collect();
