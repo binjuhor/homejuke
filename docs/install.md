@@ -42,7 +42,7 @@ Copy a song into `music/`, open `http://<server-ip>:8085` and log in. Select **S
 
 ## YouTube and NhacCuaTui links (optional)
 
-Each needs its script. HomeJuke only offers the services whose script is installed.
+Each needs a helper service and a script. In `.env`, set `COMPOSE_PROFILES=youtube`, `nct`, or `nct,youtube` for both. Then install the scripts you want, since HomeJuke only offers the services whose script is there:
 
 ```bash
 sudo install -d -o 1000 -g 1000 data/homejuke/scripts
@@ -50,13 +50,12 @@ sudo install -o 1000 -g 1000 -m 600 scripts/PlayYouTube.lua data/homejuke/script
 sudo install -o 1000 -g 1000 -m 600 scripts/PlayNCT.lua data/homejuke/scripts/
 ```
 
-YouTube videos are downloaded to `youtube` in the music folder and kept there. NCT songs are streamed and not saved. These integrations are unofficial. Check that you are allowed to use the services this way.
+Then run `docker compose up -d --build`. Songs are streamed and not saved, so they need the internet every time. These integrations are unofficial. Check that you are allowed to use the services this way.
 
-NhacCuaTui (NCT) also needs a helper service and a token:
+NhacCuaTui (NCT) also needs a token:
 
-1. In `.env`, set `COMPOSE_PROFILES=nct`.
-2. Log in to NCT in a browser, and look at the site's requests in DevTools → Network. Copy the value of the `X-NCT-Token` request header.
-3. Save it in `data/nct/token.txt`, which Git ignores, and start the helper:
+1. Log in to NCT in a browser, and look at the site's requests in DevTools → Network. Copy the value of the `X-NCT-Token` request header.
+2. Save it in `data/nct/token.txt`, which Git ignores, and start the helper:
 
 ```bash
 nano data/nct/token.txt
@@ -95,7 +94,7 @@ docker compose build --pull
 docker compose up -d --remove-orphans
 ```
 
-If YouTube downloads fail, `yt-dlp` is probably outdated: run `docker compose build --pull --no-cache scripts`, then `docker compose up -d`.
+If YouTube links fail, `yt-dlp` is probably outdated: run `docker compose build --pull --no-cache youtube-proxy`, then `docker compose up -d`.
 
 ## Back up, or move to another computer
 
@@ -127,7 +126,8 @@ Ratings, play counts and playlists are in MPD. To keep them, stop your old MPD a
 | `Device or resource busy` | Another program is using the sound card. Find it with `sudo fuser -v /dev/snd/*`. |
 | Permission errors in the logs, or `server` keeps restarting | Repeat step 3, then run `docker compose restart`. |
 | NCT links fail | The token may have expired, or the link is unavailable. Replace the token and look at `docker compose logs nct-proxy`. |
+| YouTube links fail | Update `yt-dlp` as described in [Update](#update), and look at `docker compose logs youtube-proxy`. |
 | Login says 429 | Too many attempts. Wait a minute and try again. |
 | `Failed to create Avahi client` in the `mpd` logs | Harmless. |
 
-Never publish port 8080 of `server`, or any port of `scripts`, `mpd` or `nct-proxy`. They have no login.
+Never publish port 8080 of `server`, or any port of `scripts`, `mpd`, `nct-proxy` or `youtube-proxy`. They have no login.

@@ -53,7 +53,7 @@ export const en = {
     queue: 'Add to queue',
     working: {
       nct: 'Looking up the music on NhacCuaTui…',
-      youtube: 'Downloading from YouTube. This can take a minute…',
+      youtube: 'Looking up the video on YouTube…',
     },
     slow: 'This is taking longer than usual. It will show up in the queue when it’s done.',
     problems: {
@@ -65,6 +65,7 @@ export const en = {
   },
   queue: {
     nctSong: 'NhacCuaTui song',
+    youtubeSong: 'YouTube video',
     title: 'Up next',
     count: (songs: number) => (songs === 1 ? '1 song' : `${songs} songs`),
     empty: 'The queue is empty',

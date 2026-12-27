@@ -1,19 +1,25 @@
 import type { CurrentSong } from '../api/types';
 import { t } from '../i18n';
 
-/** The proxy's address inside Docker, as PlayNCT adds it to the queue. */
-const NCT_STREAM = /^http:\/\/nct-proxy:\d+\/stream/;
+/** Addresses inside Docker of the helpers for links, as their scripts add them to the queue. */
+const HELPERS = [
+  { stream: /^http:\/\/nct-proxy:\d+\/stream/, key: 'url', info: '/nct-info', name: t.queue.nctSong },
+  { stream: /^http:\/\/youtube-proxy:\d+\/stream/, key: 'id', info: '/youtube-info', name: t.queue.youtubeSong },
+];
 
-/** The NCT link or ID behind a song whose name myMPD doesn't know yet, or null. */
-export function unnamedNctSong(song: CurrentSong | undefined): string | null {
-  if (!song?.uri || !NCT_STREAM.test(song.Title ?? '') || !URL.canParse(song.uri)) return null;
-  return new URL(song.uri).searchParams.get('url');
+// The server uses the address as the title until MPD has read a name from the stream. YouTube never sends one.
+const helperOf = (song: CurrentSong) => HELPERS.find(({ stream }) => stream.test(song.Title ?? ''));
+
+/** Where to ask for the name of a song from a link, or null if it is known. */
+export function nameSource(song: CurrentSong | undefined): string | null {
+  const helper = song && helperOf(song);
+  if (!helper || !song.uri || !URL.canParse(song.uri)) return null;
+  const value = new URL(song.uri).searchParams.get(helper.key);
+  return value && `${helper.info}?${helper.key}=${encodeURIComponent(value)}`;
 }
 
 export function songTitle(song: CurrentSong): string {
-  // myMPD uses the address as the title until a stream has been played once.
-  if (NCT_STREAM.test(song.Title ?? '')) return t.queue.nctSong;
-  return song.Title || song.webradio?.Name || song.uri?.split('/').pop() || '';
+  return helperOf(song)?.name ?? (song.Title || song.webradio?.Name || song.uri?.split('/').pop() || '');
 }
 
 export function songArtist(song: CurrentSong): string {

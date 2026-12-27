@@ -87,15 +87,17 @@ services:
       - /tmp:uid=1000,gid=1000
     volumes:
       - music:/var/lib/mpd/music
-      - ./fake-yt-dlp:/usr/bin/yt-dlp:ro
 
   nct-proxy:
     image: python:3.11-slim
     init: true
-    command: ["python", "/fake-nct.py"]
+    command: ["python", "/fake-helpers.py"]
     volumes:
-      - ./fake-nct.py:/fake-nct.py:ro
+      - ./fake-helpers.py:/fake-helpers.py:ro
       - music:/music:ro
+    networks:
+      default:
+        aliases: [youtube-proxy]
 
 volumes:
   scripts:

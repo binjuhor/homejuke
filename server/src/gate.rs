@@ -4,6 +4,7 @@
 use crate::{
     App,
     accounts::{Accounts, Session},
+    youtube,
 };
 use axum::{
     Extension, Json, Router,
@@ -45,7 +46,7 @@ const MAX_BODY: usize = 1024 * 1024;
 /// For requests that arrive slowly, on purpose or not.
 const BODY_TIMEOUT: Duration = Duration::from_secs(15);
 const HEADER_TIMEOUT: Duration = Duration::from_secs(60);
-const NCT_TIMEOUT: Duration = Duration::from_secs(60);
+const NAME_TIMEOUT: Duration = Duration::from_secs(60);
 const SESSION_CHECK: Duration = Duration::from_secs(5);
 
 /// Attempts to log in that each address may make at once, and seconds until it gets another one.
@@ -606,13 +607,13 @@ async fn service_worker() -> Response {
     (headers, include_str!("sw.js")).into_response()
 }
 
-/// Names of NCT songs. Nothing else of the helper can be reached from outside.
-async fn nct_info(State(gate): State<Arc<Gate>>, request: Request) -> Response {
+/// Names of songs from links. Nothing else of the helpers can be reached from outside.
+async fn song_name(gate: &Gate, helper: &str, request: Request) -> Response {
     if request.method() != Method::GET {
         return StatusCode::FORBIDDEN.into_response();
     }
     let query = request.uri().query().unwrap_or_default();
-    let Ok(uri) = format!("http://{}/info?{query}", gate.nct).parse::<Uri>() else {
+    let Ok(uri) = format!("http://{helper}/info?{query}").parse::<Uri>() else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     let reply = async {
@@ -621,12 +622,24 @@ async fn nct_info(State(gate): State<Arc<Gate>>, request: Request) -> Response {
         let body = to_bytes(Body::new(reply.into_body()), MAX_BODY)
             .await
             .ok()?;
-        Some((status, [(header::CONTENT_TYPE, "application/json")], body))
+        let headers = [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ];
+        Some((status, headers, body))
     };
-    match timeout(NCT_TIMEOUT, reply).await {
+    match timeout(NAME_TIMEOUT, reply).await {
         Ok(Some(reply)) => reply.into_response(),
         _ => StatusCode::BAD_GATEWAY.into_response(),
     }
+}
+
+async fn nct_name(State(gate): State<Arc<Gate>>, request: Request) -> Response {
+    song_name(&gate, &gate.nct, request).await
+}
+
+async fn youtube_name(State(gate): State<Arc<Gate>>, request: Request) -> Response {
+    song_name(&gate, youtube::HELPER, request).await
 }
 
 pub fn router(gate: Arc<Gate>, server: Router) -> Router {
@@ -639,7 +652,8 @@ pub fn router(gate: Arc<Gate>, server: Router) -> Router {
         .route("/logout", post(log_out))
         .route("/me", get(me))
         .route("/sw.js", get(service_worker))
-        .route("/nct-info", any(nct_info))
+        .route("/nct-info", any(nct_name))
+        .route("/youtube-info", any(youtube_name))
         .with_state(gate.clone())
         .fallback_service(server)
         .layer(from_fn_with_state(gate, check))
