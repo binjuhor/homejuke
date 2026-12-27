@@ -183,10 +183,17 @@ test('reorders by mouse and by keyboard', async ({ page }) => {
   await page.mouse.up();
   await expect.poll(titles).toEqual(['First Song', 'untagged.mp3', 'Second Song', 'Bài hát thứ ba']);
 
+  // The server is quicker than the page, whose rows still slide into place.
+  await expect(queueRows(page).nth(1)).toContainText('untagged.mp3');
+  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+
+  const announced = page.getByRole('status').filter({ hasText: 'untagged.mp3' });
   await handle.focus();
   await page.keyboard.press('Space');
+  await expect(announced).toContainText('position 2');
   await page.waitForTimeout(150);
   await page.keyboard.press('ArrowDown');
+  await expect(announced).toContainText('position 3');
   await page.waitForTimeout(300);
   await page.keyboard.press('Space');
   await expect.poll(titles).toEqual(['First Song', 'Second Song', 'untagged.mp3', 'Bài hát thứ ba']);
