@@ -117,3 +117,16 @@ These work the same way, with `COMPOSE_PROFILES=nct` (or `nct,youtube` for both)
 - [Contributing](docs/CONTRIBUTING.md)
 
 HomeJuke is an independent project. It is not connected to MPD, myMPD, WebradioDB, YouTube or NhacCuaTui. The YouTube and NhacCuaTui integrations are unofficial and off unless you install them. Check that you are allowed to use a service this way where you live.
+
+## Contact
+
+Found a bug or have an idea? Open an [issue](https://github.com/binjuhor/homejuke/issues). For anything private, such as a security problem, write to [hi@binjuhor.com](mailto:hi@binjuhor.com).
+
+## License and credits
+
+HomeJuke is free to use, change and share under the [MIT License](LICENSE).
+
+- [MPD](https://www.musicpd.org/) plays the music.
+- [myMPD](https://github.com/jcorporation/myMPD) inspired many of the features. HomeJuke contains none of its code.
+- The list of radio stations comes from [WebradioDB](https://github.com/jcorporation/webradiodb) (GPL-3.0). HomeJuke downloads it and doesn't include it.
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) finds the sound of YouTube links.
