@@ -11,8 +11,8 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
 import { optionsQuery, playerStateQuery, queueQuery } from '../../api/queries';
+import { LoadMore } from '../../components/load-more';
 import { t } from '../../i18n';
 import { songTitle } from '../../lib/song-text';
 import { QueueActions } from './queue-actions';
@@ -30,22 +30,6 @@ export function Queue() {
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
-
-  const { fetchNextPage } = queue;
-  // Loading a page cancels a refresh in progress, so wait for it. After a failure, wait for the user.
-  const canLoadMore = queue.hasNextPage && !queue.isFetching && !queue.isFetchNextPageError;
-  const end = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!canLoadMore || !end.current) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) void fetchNextPage();
-      },
-      { rootMargin: '600px' },
-    );
-    observer.observe(end.current);
-    return () => observer.disconnect();
-  }, [canLoadMore, fetchNextPage]);
 
   const indexOf = (id: UniqueIdentifier) => songs.findIndex((song) => song.id === id);
   const titleOf = (id: UniqueIdentifier) => {
@@ -109,14 +93,7 @@ export function Queue() {
           </ol>
         </SortableContext>
       </DndContext>
-      <div ref={end} />
-      {queue.isFetchNextPageError && (
-        <p className="py-4 text-center text-sm">
-          <button type="button" className="text-accent underline" onClick={() => void fetchNextPage()}>
-            {t.queue.loadMore}
-          </button>
-        </p>
-      )}
+      <LoadMore query={queue} />
     </section>
   );
 }

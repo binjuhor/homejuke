@@ -97,7 +97,7 @@ test('loads long queues in pages, and stops after a failure', async ({ page }) =
   await expect(page.getByText('150 songs')).toBeVisible();
   await expect(queueRows(page)).toHaveCount(100);
   await queueRows(page).last().scrollIntoViewIfNeeded();
-  const retry = page.getByRole('button', { name: 'Couldn’t load more songs' });
+  const retry = page.getByRole('button', { name: 'Couldn’t load more' });
   await expect(retry).toBeVisible();
   await page.waitForTimeout(500);
   expect(pageRequests).toBe(1);

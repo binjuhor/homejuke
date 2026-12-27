@@ -3,8 +3,12 @@ import { showToast } from '../components/toasts';
 import { elapsedAt } from '../features/player/progress';
 import { call, formatServerMessage } from './client';
 import { currentSongQuery, optionsQuery, playerStateQuery, queueQuery, withArrivalTime } from './queries';
+import { announceScriptEnd } from './script-results';
 import type { SocketEvent } from './socket';
 import type { PlayerState, ServerMessage, TimedPlayerState } from './types';
+
+/** The message is sent just before the new album list is in place. */
+const ALBUMS_READY_MS = 500;
 
 /** Drops any request already under way, since its reply may describe the old situation. */
 async function refetch(client: QueryClient, queryKey: QueryKey): Promise<void> {
@@ -70,6 +74,18 @@ export function applyEvent(client: QueryClient, { method, params }: SocketEvent)
     case 'update_options':
       void refetch(client, optionsQuery.queryKey);
       break;
+    case 'update_stored_playlist':
+      for (const key of ['playlists', 'playlist-songs']) void refetch(client, [key]);
+      // Hearts still being saved would flip back. They refresh once the last one is saved.
+      if (client.isMutating({ mutationKey: ['favourites'] }) === 0) void refetch(client, ['favourites']);
+      break;
+    case 'update_database':
+    case 'update_finished':
+      void refetch(client, ['library']);
+      break;
+    case 'update_last_played':
+      void refetch(client, ['recent']);
+      break;
     case 'mpd_connected':
       void client.invalidateQueries();
       break;
@@ -78,10 +94,25 @@ export function applyEvent(client: QueryClient, { method, params }: SocketEvent)
       break;
     case 'notify': {
       const message = params as ServerMessage;
-      showToast(formatServerMessage(message), isProblem(message.severity) ? 'error' : 'info');
+      const failed = isProblem(message.severity);
+      // Other good news is internal, such as finished cache updates.
+      if (failed || message.facility === 'script') showToast(notificationText(message), failed ? 'error' : 'info');
+      if (message.facility === 'script') announceScriptEnd(!failed);
+      // myMPD rebuilds its album list a while after "update_database", and only this says it is done.
+      if (message.facility === 'database' && !failed) {
+        setTimeout(() => {
+          for (const key of ['albums', 'album']) void refetch(client, ['library', key]);
+        }, ALBUMS_READY_MS);
+      }
       break;
     }
   }
+}
+
+/** Our scripts fail with text meant for people, which myMPD wraps in technical detail. */
+function notificationText(message: ServerMessage): string {
+  const reason = /^Runtime error: (.+)$/s.exec(String(message.data?.msg ?? ''))?.[1];
+  return message.facility === 'script' && reason ? reason : formatServerMessage(message);
 }
 
 function isProblem(severity: string | undefined): boolean {

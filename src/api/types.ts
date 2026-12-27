@@ -35,11 +35,7 @@ export interface QueueSong extends Song {
   Pos: number;
 }
 
-export interface QueuePage {
-  data: QueueSong[];
-  offset: number;
-  returnedEntities: number;
-  totalEntities: number;
+export interface QueuePage extends Page<QueueSong> {
   totalTime: number;
 }
 
@@ -58,8 +54,60 @@ export interface Settings {
 /** Text with %{name} placeholders, filled from data. */
 export interface ServerMessage {
   message: string;
+  facility?: string;
   severity?: string;
   data?: Record<string, unknown>;
+}
+
+export interface Album {
+  AlbumId: string;
+  Album: string;
+  AlbumArtist: string[];
+  FirstSongUri: string;
+  SongCount: number;
+}
+
+export interface AlbumDetail extends Page<Song> {
+  Album: string;
+  AlbumArtist: string[];
+}
+
+export interface Playlist {
+  /** myMPD fills smart playlists itself, so their songs can't be edited. */
+  Type: 'plist' | 'smartpls';
+  uri: string;
+  Name: string;
+}
+
+export interface PlaylistSong extends Song {
+  Pos: number;
+}
+
+export interface Folder {
+  Type: 'dir';
+  uri: string;
+  name: string;
+}
+
+export type FolderEntry = Folder | (Song & { Type: 'song' }) | { Type: 'plist' | 'smartpls'; uri: string; name: string };
+
+export interface PlayedSong extends Song {
+  LastPlayed: number;
+}
+
+export type BrowseTag = 'Artist' | 'Genre';
+
+export interface Page<T> {
+  data: T[];
+  offset: number;
+  returnedEntities: number;
+  /** -1 when myMPD doesn't know. */
+  totalEntities: number;
+}
+
+interface PageParams {
+  offset: number;
+  limit: number;
 }
 
 type NoParams = Record<string, never>;
@@ -90,4 +138,43 @@ export interface Methods {
   QUEUE_SHUFFLE: { params: NoParams; result: unknown };
   QUEUE_CROP: { params: NoParams; result: unknown };
   QUEUE_CLEAR: { params: NoParams; result: unknown };
+  QUEUE_APPEND_URIS: { params: { uris: string[]; play: boolean }; result: unknown };
+  QUEUE_APPEND_ALBUMS: { params: { albumids: string[]; play: boolean }; result: unknown };
+  QUEUE_APPEND_PLAYLISTS: { params: { plists: string[]; play: boolean }; result: unknown };
+  QUEUE_APPEND_SEARCH: {
+    params: { expression: string; sort: string; sortdesc: boolean; play: boolean };
+    result: unknown;
+  };
+  DATABASE_SEARCH: {
+    params: PageParams & { expression: string; sort: string; sortdesc: boolean; fields: string[] };
+    result: Page<Song>;
+  };
+  DATABASE_ALBUM_LIST: {
+    params: PageParams & { expression: string; sort: string; sortdesc: boolean; fields: string[] };
+    result: Page<Album>;
+  };
+  DATABASE_ALBUM_DETAIL: { params: { albumid: string; fields: string[] }; result: AlbumDetail };
+  DATABASE_TAG_LIST: {
+    params: PageParams & { searchstr: string; tag: BrowseTag; sortdesc: boolean };
+    result: Page<{ Value: string }>;
+  };
+  DATABASE_FILESYSTEM_LIST: {
+    params: PageParams & { path: string; searchstr: string; type: 'dir'; fields: string[] };
+    result: Page<FolderEntry>;
+  };
+  LAST_PLAYED_LIST: { params: PageParams & { expression: string; fields: string[] }; result: Page<PlayedSong> };
+  PLAYLIST_LIST: {
+    params: PageParams & { searchstr: string; type: 0; sort: string; sortdesc: boolean; fields: string[] };
+    result: Page<Playlist>;
+  };
+  PLAYLIST_CONTENT_LIST: {
+    params: PageParams & { plist: string; expression: string; sort: string; sortdesc: boolean; fields: string[] };
+    result: Page<PlaylistSong> & { smartpls: boolean };
+  };
+  PLAYLIST_CONTENT_APPEND_URIS: { params: { plist: string; uris: string[] }; result: unknown };
+  PLAYLIST_CONTENT_RM_POSITIONS: { params: { plist: string; positions: number[] }; result: unknown };
+  PLAYLIST_RENAME: { params: { plist: string; newName: string }; result: unknown };
+  PLAYLIST_RM: { params: { plists: string[] }; result: unknown };
+  /** Only starts the script. Its outcome arrives as a "notify" event. */
+  SCRIPT_EXECUTE: { params: { script: string; arguments: Record<string, string> }; result: unknown };
 }

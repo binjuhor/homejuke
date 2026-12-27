@@ -1,6 +1,8 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { t } from '../i18n';
 
+export const fieldClass = 'mt-1 block h-11 w-full rounded-lg border border-line bg-canvas px-3 text-base';
+
 interface Props {
   title: string;
   confirmLabel: string;
@@ -27,7 +29,7 @@ export function Dialog({ title, confirmLabel, onConfirm, onClose, children }: Pr
           ref.current?.close();
         }}
       >
-        <h2 className="mb-3 text-lg font-semibold">{title}</h2>
+        <h2 className="mb-3 text-lg font-semibold break-words">{title}</h2>
         {children}
         <div className="mt-6 flex justify-end gap-2">
           <button type="button" onClick={() => ref.current?.close()} className="h-10 rounded-full px-4 text-sm">
