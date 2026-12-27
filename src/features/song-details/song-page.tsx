@@ -11,6 +11,7 @@ import { PageLink, pathTo } from '../../lib/router';
 import { songArtist, songTitle } from '../../lib/song-text';
 import { CollectionHeader } from '../library/collection-header';
 import { Facts } from '../settings/facts';
+import { DownloadButton } from '../songs/download';
 import { EditNameButton } from '../songs/edit-name';
 import { FavouriteButton, PlaylistButton } from '../songs/song-buttons';
 import { Lyrics } from './lyrics-view';
@@ -102,6 +103,7 @@ export function SongPage({ uri }: { uri: string }) {
         <FavouriteButton uri={uri} title={title} />
         <PlaylistButton uri={uri} title={title} />
         <EditNameButton song={song} />
+        <DownloadButton uri={uri} title={title} />
       </CollectionHeader>
       <div className="grid gap-x-10 px-2 md:grid-cols-2">
         <div>

@@ -32,6 +32,7 @@ import { SongPage } from './features/song-details/song-page';
 import { useNamedSong } from './features/songs/use-named-song';
 import { t } from './i18n';
 import { PageLink, parsePath, useHash } from './lib/router';
+import { scrollTitle } from './lib/scrolling-title';
 import { songArtist, songTitle } from './lib/song-text';
 
 const SYNC_MS = 3_000;
@@ -82,9 +83,7 @@ function useDocumentTitle(): void {
   const song = useNamedSong(useQuery(currentSongQuery).data);
   const playing = state?.state === 'play' && song?.uri;
   const title = playing ? [songTitle(song), songArtist(song), APP_NAME].filter(Boolean).join(' · ') : APP_NAME;
-  useEffect(() => {
-    document.title = title;
-  }, [title]);
+  useEffect(() => scrollTitle(title, Boolean(playing)), [title, playing]);
 }
 
 function Home() {

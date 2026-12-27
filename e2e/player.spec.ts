@@ -34,6 +34,8 @@ test('shows the current song and loads nothing from other hosts', async ({ page,
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('First Song');
   await expect(page).toHaveTitle('First Song · Alice · HomeJuke');
   await expect(queueRows(page).nth(2)).toContainText('Bài hát thứ ba');
+  // Tabs are too narrow for long titles, so they move along.
+  await expect(page).toHaveTitle(/^Song · Alice · HomeJuke · First/);
   await expect(queueRows(page).nth(3)).toContainText('untagged.mp3');
   expect(problems).toEqual([]);
 });

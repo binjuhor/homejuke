@@ -84,7 +84,7 @@ Go to `http://<server-ip>:8085` and log in. `hostname -I` shows the address of t
 2. In the app, start **Settings > Library > Look for new music**. Only administrators can do this.
 3. Play the songs from **Library**.
 
-Titles, artists and covers come from the tags in the files. A `cover.jpg` next to the songs works too. Administrators can correct the title and artist with the pencil next to a song.
+Titles, artists and covers come from the tags in the files. A `cover.jpg` next to the songs works too. Administrators can correct the title and artist with the pencil next to a song. Everyone who can log in can download songs.
 
 ## YouTube links (optional)
 
