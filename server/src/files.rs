@@ -32,16 +32,26 @@ const PICTURES: [&str; 6] = ["jpg", "jpeg", "png", "webp", "avif", "gif"];
 
 const MAX_LYRICS: u64 = 1024 * 1024;
 
-/// A file in the music folder. None if it isn't there, or not really inside.
-pub fn find(music: &Path, relative: &str) -> Option<PathBuf> {
+/// Something in the music folder. None if it isn't there, or not really inside.
+fn locate(music: &Path, relative: &str) -> Option<PathBuf> {
     let relative = Path::new(relative);
     let inside = |part| matches!(part, Component::Normal(_));
     if !relative.components().all(inside) {
         return None;
     }
-    let file = music.join(relative).canonicalize().ok()?;
-    let allowed = file.starts_with(music.canonicalize().ok()?) && file.is_file();
-    allowed.then_some(file)
+    let found = music.join(relative).canonicalize().ok()?;
+    found
+        .starts_with(music.canonicalize().ok()?)
+        .then_some(found)
+}
+
+pub fn find(music: &Path, relative: &str) -> Option<PathBuf> {
+    locate(music, relative).filter(|found| found.is_file())
+}
+
+/// A folder in the music folder, or the music folder itself if the name is empty.
+pub fn folder(music: &Path, relative: &str) -> Option<PathBuf> {
+    locate(music, relative).filter(|found| found.is_dir())
 }
 
 /// Web address of the booklet in a song's folder.

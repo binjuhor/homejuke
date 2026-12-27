@@ -1,11 +1,11 @@
 //! Runs scripts, as a program of its own. Scripts can run any command, so they belong in a container
 //! without access to accounts, tokens and the data of the server.
 
-use crate::{tags, web};
+use crate::{tags, upload, web};
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
-    extract::{DefaultBodyLimit, State},
+    extract::{DefaultBodyLimit, Query, State},
     http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{any, post},
@@ -409,6 +409,19 @@ async fn rename(State(runner): State<Runner>, Json(call): Json<Value>) -> Respon
     }
 }
 
+/// Saves a song in the music folder. Gives back the reason if that isn't possible.
+async fn receive(
+    State(runner): State<Runner>,
+    Query(query): Query<HashMap<String, String>>,
+    content: Body,
+) -> Response {
+    let field = |name: &str| query.get(name).map_or("", String::as_str);
+    match upload::save(&runner.music, field("folder"), field("name"), content).await {
+        Ok(()) => StatusCode::OK.into_response(),
+        Err(reason) => (StatusCode::UNPROCESSABLE_ENTITY, reason).into_response(),
+    }
+}
+
 pub fn router(server: String, music: PathBuf) -> Router {
     let runner = Runner {
         server,
@@ -420,6 +433,7 @@ pub fn router(server: String, music: PathBuf) -> Router {
         .route("/run", post(run))
         .route("/check", post(check))
         .route("/rename", post(rename))
+        .route("/upload", post(receive))
         .route("/health", any(|| async { StatusCode::OK }))
         .layer(DefaultBodyLimit::max(MAX_CALL))
         .with_state(runner)

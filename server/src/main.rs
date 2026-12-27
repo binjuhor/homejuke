@@ -30,6 +30,7 @@ mod store;
 mod tags;
 mod timers;
 mod triggers;
+mod upload;
 mod web;
 mod youtube;
 

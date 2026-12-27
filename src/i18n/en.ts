@@ -315,6 +315,20 @@ export const en = {
     hint: 'Search the music stored on this machine. For NhacCuaTui and YouTube, paste a link on the home page.',
     none: (text: string) => `No songs match “${text}”.`,
   },
+  upload: {
+    title: 'Upload music',
+    choose: 'Songs from this device',
+    hint: 'MP3, FLAC, M4A, AAC, OGG, Opus, WAV or AIFF, up to 500 MB each.',
+    into: (folder: string) => `They go into the folder “${folder}”.`,
+    start: 'Upload',
+    progress: (percent: number) => `${percent}%`,
+    saving: 'Saving…',
+    done: 'Added',
+    added: (count: number) => (count === 1 ? 'Added 1 song to the library.' : `Added ${count} songs to the library.`),
+    failed: (count: number) => (count === 1 ? '1 song could not be added.' : `${count} songs could not be added.`),
+    tooLarge: 'The file is too large. A song can have up to 500 MB.',
+    tooLargeForProxy: 'The file is too large for the proxy in front of HomeJuke.',
+  },
   library: {
     title: 'Library',
     tabs: {

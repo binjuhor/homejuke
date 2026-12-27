@@ -4,12 +4,12 @@
 use crate::{
     App,
     accounts::{Accounts, Session},
-    youtube,
+    upload, youtube,
 };
 use axum::{
     Extension, Json, Router,
     body::{Body, Bytes, to_bytes},
-    extract::{Path, Request, State},
+    extract::{Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     middleware::{Next, from_fn_with_state},
     response::{IntoResponse, Response},
@@ -447,6 +447,17 @@ async fn check(State(gate): State<Arc<Gate>>, mut request: Request, next: Next) 
             };
             request.extensions_mut().insert(watch);
         }
+        // Passed on as it arrives, since songs are large.
+        "/upload" => {
+            // Another site can't send this type without asking first, and the answer to that is no.
+            let is_song = text(headers, "content-type") == "application/octet-stream";
+            if request.method() != Method::POST || !is_song {
+                return StatusCode::BAD_REQUEST.into_response();
+            }
+            if !session.is_admin() || !same_origin(headers) {
+                return StatusCode::FORBIDDEN.into_response();
+            }
+        }
         // Only for the program that runs the scripts, and for Docker.
         "/script-message" | "/health" => return StatusCode::NOT_FOUND.into_response(),
         _ => {
@@ -642,6 +653,14 @@ async fn youtube_name(State(gate): State<Arc<Gate>>, request: Request) -> Respon
     song_name(&gate, youtube::HELPER, request).await
 }
 
+async fn receive_song(
+    State(gate): State<Arc<Gate>>,
+    Query(query): Query<HashMap<String, String>>,
+    content: Body,
+) -> Response {
+    upload::pass_on(&gate.app, &query, content).await
+}
+
 pub fn router(gate: Arc<Gate>, server: Router) -> Router {
     Router::new()
         .route("/", any(to_app))
@@ -654,6 +673,7 @@ pub fn router(gate: Arc<Gate>, server: Router) -> Router {
         .route("/sw.js", get(service_worker))
         .route("/nct-info", any(nct_name))
         .route("/youtube-info", any(youtube_name))
+        .route("/upload", post(receive_song))
         .with_state(gate.clone())
         .fallback_service(server)
         .layer(from_fn_with_state(gate, check))

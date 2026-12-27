@@ -75,6 +75,10 @@ Go to `http://<server-ip>:8085` and log in. `hostname -I` shows the address of t
 
 ## Add your music
 
+Administrators can add songs in the app: open **Library**, press **Upload music** and choose files from your computer or phone. The songs show up right away. To add them to a subfolder, open it under **Library > Folders** first.
+
+For whole albums and large collections, copy the files instead:
+
 1. Copy MP3, FLAC, M4A, OGG or WAV files into the `music` folder. Subfolders are fine. From another computer:
 
    ```bash

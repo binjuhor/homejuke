@@ -38,7 +38,7 @@ const MAX_DOWNLOAD: usize = 4 * 1024 * 1024;
 const MAX_OUTPUT: usize = 64 * 1024 * 1024;
 /// Browser tabs number their calls from their own ID times this.
 const CALLS_PER_CLIENT: i64 = 1000;
-const NO_REPLY: &str = "Scripts are not available right now";
+pub const NO_REPLY: &str = "Scripts are not available right now";
 
 /// A message to the browser tab with this ID, or to all of them.
 pub type Message = (Option<i64>, String);
@@ -202,10 +202,15 @@ impl Scripts {
     }
 }
 
-async fn post(app: &App, address: &str, path: &str, body: String) -> Result<Response, String> {
+async fn post(
+    app: &App,
+    address: &str,
+    path: &str,
+    body: impl Into<Body>,
+) -> Result<Response, String> {
     let request = Request::post(format!("http://{address}/{path}"))
         .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body))
+        .body(body.into())
         .map_err(|error| error.to_string())?;
     match app.http.request(request).await {
         Ok(reply) => Ok(reply.into_response()),
@@ -304,6 +309,21 @@ pub async fn change_tags(app: &App, change: &Value) -> Result<(), Problem> {
         }
         _ => Err(failed("The song could not be changed right now.")),
     }
+}
+
+/// Sends a song to the program for scripts, which saves it in the music folder.
+pub async fn upload(
+    app: &App,
+    folder: &str,
+    name: &str,
+    content: Body,
+) -> Result<Response, String> {
+    let scripts = app.scripts.as_ref().ok_or(NO_REPLY)?;
+    let query = form_urlencoded::Serializer::new(String::new())
+        .append_pair("folder", folder)
+        .append_pair("name", name)
+        .finish();
+    post(app, &scripts.runner, &format!("upload?{query}"), content).await
 }
 
 /// SCRIPT_...

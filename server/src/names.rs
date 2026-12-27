@@ -132,10 +132,15 @@ async fn change_file(app: &App, uri: &str, title: &str, artist: &str) -> Result<
     }
     scripts::change_tags(app, &change).await?;
     // Unlike "update", this also notices a second change within the same second.
-    let started = mpd.one(Command::new("rescan").arg(uri)).await?;
-    let job = mpd::number(&started, "updating_db").unwrap_or(0);
-    wait_for(app, job).await?;
+    read_again(app, "rescan", uri).await?;
     Ok(())
+}
+
+/// Lets MPD read a file that is new or has changed, and waits until it has.
+pub async fn read_again(app: &App, command: &'static str, uri: &str) -> Result<(), Error> {
+    let started = app.library.mpd.one(Command::new(command).arg(uri)).await?;
+    let job = mpd::number(&started, "updating_db").unwrap_or(0);
+    wait_for(app, job).await
 }
 
 /// Waits until MPD has read the file, but not forever: it may be busy with the whole library.

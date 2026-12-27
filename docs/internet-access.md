@@ -49,6 +49,9 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_read_timeout 1h;
+        # For uploading music. nginx allows only 1 MB otherwise.
+        client_max_body_size 500m;
+        proxy_request_buffering off;
     }
 }
 ```

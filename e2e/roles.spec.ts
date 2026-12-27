@@ -93,6 +93,17 @@ test.describe('someone without admin rights', () => {
     await visitor.dispose();
   });
 
+  test('can’t upload songs', async ({ request, page, playwright, baseURL }) => {
+    const song = { data: Buffer.from('x'), headers: { 'Content-Type': 'application/octet-stream' } };
+    expect((await request.post('/upload?folder=&name=x.mp3', song)).status()).toBe(403);
+    const visitor = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+    expect((await visitor.post('/upload?folder=&name=x.mp3', song)).status()).toBe(401);
+    await visitor.dispose();
+    await page.goto('/app/#/library/folders');
+    await expect(page.getByRole('button', { name: 'Play First Song now' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Upload music' })).toHaveCount(0);
+  });
+
   test('sees no way to change the names of songs', async ({ page }) => {
     await page.goto('/app/#/song/two.mp3');
     await expect(page.getByRole('button', { name: 'Add Second Song to a playlist' })).toBeVisible();

@@ -12,6 +12,7 @@ import { PinButton } from '../home/pin-button';
 import { SongRow } from '../songs/song-row';
 import { CollectionHeader } from './collection-header';
 import { AlbumGrid, FolderList } from './library-page';
+import { UploadButton } from './upload-button';
 
 export function AlbumPage({ id }: { id: string }) {
   const album = useQuery(albumQuery(id));
@@ -86,7 +87,9 @@ export function FolderPage({ path }: { path: string }) {
       <CollectionHeader
         title={names.at(-1) ?? path}
         add={(play) => call('QUEUE_APPEND_URIS', { uris: [path], play })}
-      />
+      >
+        <UploadButton folder={path} />
+      </CollectionHeader>
       <FolderList key={path} path={path} />
     </>
   );
