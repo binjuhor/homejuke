@@ -5,7 +5,7 @@ You need a Linux computer with a sound card, `git`, and Docker with the Compose 
 ## 1. Get the files
 
 ```bash
-git clone <repo-url> homejuke
+git clone https://github.com/binjuhor/homejuke.git
 cd homejuke
 cp .env.example .env
 ```
