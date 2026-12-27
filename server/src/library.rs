@@ -4,6 +4,7 @@ use crate::{
     App,
     api::{OK, Outcome, Params, Problem, Reply},
     ask_mympd, files,
+    filter::{Filter, quote},
     mpd::{self, Client, Command, Error, Pairs},
     song,
 };
@@ -37,70 +38,8 @@ const COLLECTED: [&str; 4] = [
     "MUSICBRAINZ_ARTISTID",
 ];
 
-/// Quotes a text for MPD's filter language.
-pub fn quote(text: &str) -> String {
-    let mut quoted = String::from("'");
-    for c in text.chars() {
-        if matches!(c, '\'' | '"' | '\\') {
-            quoted.push('\\');
-        }
-        quoted.push(c);
-    }
-    quoted.push('\'');
-    quoted
-}
-
-/// A filter with a single condition, such as "((Artist == 'Alice'))".
-#[derive(Debug, PartialEq)]
-struct Condition {
-    tag: String,
-    exact: bool,
-    text: String,
-}
-
-impl Condition {
-    /// None for any other filter.
-    fn read(expression: &str) -> Option<Self> {
-        let inner = expression.strip_prefix("((")?.strip_suffix("))")?;
-        let (tag, rest) = inner.split_once(' ')?;
-        let (operator, quoted) = rest.split_once(' ')?;
-        let exact = match operator {
-            "==" => true,
-            "contains" => false,
-            _ => return None,
-        };
-        let mut chars = quoted.chars();
-        let end = chars.next().filter(|c| matches!(c, '\'' | '"'))?;
-        let mut text = String::new();
-        loop {
-            match chars.next()? {
-                '\\' => text.push(chars.next()?),
-                c if c == end => break,
-                c => text.push(c),
-            }
-        }
-        // Anything after the text is another condition.
-        chars.next().is_none().then(|| Condition {
-            tag: tag.to_string(),
-            exact,
-            text,
-        })
-    }
-
-    /// Regardless of upper and lower case, like MPD's own search.
-    fn matches(&self, album: &Album) -> bool {
-        let wanted = self.text.to_lowercase();
-        song::values(&album.tags, &self.tag)
-            .iter()
-            .any(|value| match self.exact {
-                true => value.to_lowercase() == wanted,
-                false => value.to_lowercase().contains(&wanted),
-            })
-    }
-}
-
 /// For sorting without regard to upper and lower case.
-fn compare_text(a: &str, b: &str) -> Ordering {
+pub fn compare_text(a: &str, b: &str) -> Ordering {
     let folded = a.to_lowercase().cmp(&b.to_lowercase());
     folded.then_with(|| a.cmp(b))
 }
@@ -309,6 +248,24 @@ impl Library {
         Ok(Some(songs))
     }
 
+    /// An album in the form of a list entry, or None if there is no such album.
+    pub async fn describe_album(
+        &self,
+        id: &str,
+        fields: &[String],
+    ) -> Result<Option<Map<String, Value>>, Error> {
+        let albums = self.albums().await?;
+        let fields: Vec<&str> = fields
+            .iter()
+            .map(String::as_str)
+            .filter(|field| *field != "Duration")
+            .collect();
+        Ok(albums
+            .iter()
+            .find(|album| album.id == id)
+            .map(|album| album.describe(&fields)))
+    }
+
     /// Addresses of an album's songs, or only of those where a tag has the given value.
     pub async fn album_uris(
         &self,
@@ -399,19 +356,24 @@ async fn albums(app: &App, params: &Params<'_>) -> Outcome {
     let (sort, descending) = (params.text("sort")?, params.flag("sortdesc")?);
     let fields = params.texts("fields")?;
     let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
-    let condition = Condition::read(expression);
-    let understood = match &condition {
-        Some(condition) => ALBUM_TAGS.contains(&condition.tag.as_str()),
-        None => expression.is_empty(),
-    };
     // Only classic myMPD uses other filters and orders.
-    if !understood || !["Album", "AlbumArtist", "Artist", "Date"].contains(&sort) {
+    let known = |filter: &Filter| {
+        filter
+            .0
+            .iter()
+            .all(|it| ALBUM_TAGS.contains(&it.tag.as_str()))
+    };
+    let filter = Filter::read(expression).filter(known);
+    let Some(filter) = filter else {
+        return Ok(Reply::AskMympd);
+    };
+    if !["Album", "AlbumArtist", "Artist", "Date"].contains(&sort) {
         return Ok(Reply::AskMympd);
     }
     let all = app.library.albums().await?;
     let mut found: Vec<&Album> = all
         .iter()
-        .filter(|album| condition.as_ref().is_none_or(|it| it.matches(album)))
+        .filter(|album| filter.matches(&album.tags))
         .collect();
     found.sort_by(|a, b| {
         [sort, "Album", "AlbumArtist", "Date"]
@@ -693,28 +655,6 @@ mod tests {
     }
 
     #[test]
-    fn reads_single_conditions_only() {
-        let condition = |tag: &str, exact, text: &str| {
-            Some(Condition {
-                tag: tag.into(),
-                exact,
-                text: text.into(),
-            })
-        };
-        let read = Condition::read;
-        assert_eq!(
-            read("((Artist == 'Alice'))"),
-            condition("Artist", true, "Alice")
-        );
-        let quoted = format!("((Album contains {}))", quote(r#"It's "a" \ b"#));
-        assert_eq!(read(&quoted), condition("Album", false, r#"It's "a" \ b"#));
-        assert_eq!(read("((Artist == 'x') AND (Genre == 'y'))"), None);
-        assert_eq!(read("((Artist != 'x'))"), None);
-        assert_eq!(read("((Artist == 'x"), None);
-        assert_eq!(read(""), None);
-    }
-
-    #[test]
     fn collects_albums_from_their_songs() {
         let part = |file, artist, disc, track, genre| {
             song(&[
@@ -740,9 +680,9 @@ mod tests {
         assert_eq!(song::uri(&album.tags), "2.flac");
         assert_eq!(song::values(&album.tags, "Artist"), ["Gus", "Hal"]);
         assert_eq!(song::values(&album.tags, "Genre"), ["Pop", "Folk"]);
-        let hal = Condition::read("((Artist == 'hal'))").unwrap();
-        let part = Condition::read("((Artist == 'ha'))").unwrap();
-        assert!(hal.matches(&album) && !part.matches(&album));
+        let hal = Filter::read("((Artist == 'hal'))").unwrap();
+        let part = Filter::read("((Artist == 'ha'))").unwrap();
+        assert!(hal.matches(&album.tags) && !part.matches(&album.tags));
     }
 
     #[test]

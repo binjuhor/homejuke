@@ -31,6 +31,8 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 
 MPD reads the covers, so the server needs no access to your music. Only lyrics and booklets come from the music folder. To let the server read them, mount the folder read-only and set `MUSIC_FOLDER` to its path in the container. Without it, myMPD keeps looking for them.
 
+With `DATA_FOLDER`, the server also runs the jukebox, smart playlists, radio stations and presets, and keeps their data in an SQLite file in that folder. Don't set it for a player in use yet: nothing copies the existing data from myMPD so far, and scripts that run in myMPD still use myMPD's own data. Without it, myMPD does all of this.
+
 `tests/compare.py` runs the same steps on myMPD and on the server and shows every difference. It checks every song and album of the library. A few differences are expected where myMPD is wrong, such as songs missing from an album whose parts have different names. It empties the queue, so only use it with the test server. Write the server from what myMPD does and from its public documentation, and never copy its source, which has another license.
 
 ## Good to know

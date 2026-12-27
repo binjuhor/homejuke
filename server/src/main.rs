@@ -3,15 +3,21 @@
 //! from outside.
 
 mod api;
+mod automatic;
 mod covers;
 mod files;
+mod filter;
 mod library;
 mod live;
 mod mpd;
 mod player;
 mod playlists;
+mod radio;
+mod smart;
 mod song;
+mod store;
 
+use automatic::Automatic;
 use axum::{
     Router,
     body::{Body, Bytes, to_bytes},
@@ -44,6 +50,8 @@ pub struct App {
     covers: Arc<mpd::Client>,
     /// The music folder, if this server can read it. Without it, myMPD looks for lyrics and booklets.
     music: Option<PathBuf>,
+    /// Radio stations, the jukebox, smart playlists and presets. Without a data folder, these stay with myMPD.
+    automatic: Option<Arc<Automatic>>,
     /// Host and port.
     mympd: String,
     http: Client<HttpConnector, Body>,
@@ -148,9 +156,19 @@ async fn main() {
     let mpd = setting("MPD_ADDRESS", "mpd:6600");
     let address = setting("LISTEN_ADDRESS", "0.0.0.0:8080");
 
-    let music = Some(setting("MUSIC_FOLDER", ""))
-        .filter(|folder| !folder.is_empty())
-        .map(PathBuf::from);
+    let folder = |name| {
+        Some(setting(name, ""))
+            .filter(|folder| !folder.is_empty())
+            .map(PathBuf::from)
+    };
+    let music = folder("MUSIC_FOLDER");
+    let automatic = folder("DATA_FOLDER").map(|folder| match Automatic::open(&folder) {
+        Ok(automatic) => Arc::new(automatic),
+        Err(error) => {
+            eprintln!("Cannot save data in {}: {error}", folder.display());
+            std::process::exit(1);
+        }
+    });
 
     let library = Arc::new(Library::new(mpd.clone()));
     let covers = Arc::new(mpd::Client::new(mpd.clone()));
@@ -166,10 +184,19 @@ async fn main() {
         library,
         covers,
         music,
+        automatic,
         mympd,
         http,
     };
-    tokio::spawn(live::follow_jukebox(app.clone()));
+    match &app.automatic {
+        Some(automatic) => {
+            tokio::spawn(automatic::follow(app.clone(), automatic.clone()));
+            tokio::spawn(smart::keep_filled(app.clone(), automatic.clone()));
+        }
+        None => {
+            tokio::spawn(live::follow_jukebox(app.clone()));
+        }
+    }
     let router = Router::new()
         .route("/api/default", post(call))
         .route("/ws/default", get(live::connect))
