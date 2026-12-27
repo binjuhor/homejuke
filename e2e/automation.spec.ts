@@ -1,7 +1,7 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
 import { SIGNING_KEY } from '../src/features/scripts/signature';
-import { api, withoutMympd } from './api';
+import { api } from './api';
 
 const paging = { offset: 0, limit: 100 };
 const list = async (page: Page, method: string) => (await api(page, method, paging)).result.data as any[];
@@ -152,34 +152,6 @@ test('refuses input names that myMPD would drop at its next start', async ({ pag
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.getByRole('alert')).toContainText('can’t use the input “Your name”');
   expect(await list(page, 'TRIGGER_LIST')).toHaveLength(0);
-});
-
-test('shares scripts with classic myMPD in both directions', async ({ page, context }) => {
-  test.skip(withoutMympd, 'There is no myMPD here');
-  await page.goto('/app/#/scripts/new');
-  await page.getByLabel('Name').fill('Made here');
-  await page.getByLabel('Position').fill('7');
-  await page.getByLabel('Inputs').fill('Room|select;Kitchen;Bath');
-  await code(page).fill('return "from HomeJuke"');
-  await save(page);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Made here');
-
-  const classic = await context.newPage();
-  await classic.goto('/?classic=1');
-  await classic.waitForFunction(() => 'showEditScriptModal' in window && document.querySelector('#modalScriptsList tbody tr') !== null);
-  await classic.evaluate(() => (window as any).showEditScriptModal('Made here'));
-  await expect(classic.locator('#modalScriptsContentInput')).toHaveValue('return "from HomeJuke"');
-  await expect(classic.locator('#modalScriptsOrderInput')).toHaveValue('7');
-  await expect(classic.locator('#modalScriptsArgumentsInput option')).toHaveText(['Room|select;Kitchen;Bath']);
-
-  await classic.locator('#modalScriptsScriptInput').fill('Made there');
-  await classic.locator('#modalScriptsContentInput').fill('return "from classic"');
-  await classic.evaluate(() => (window as any).saveScript(document.querySelector('#modalScriptsEditFooter button')));
-  await expect.poll(async () => (await api(page, 'SCRIPT_GET', { script: 'Made there' })).result?.content).toBe('return "from classic"');
-  await page.goto('/app/#/script/Made%20there');
-  await expect(code(page)).toHaveText('return "from classic"');
-  await expect(page.getByLabel('Position')).toHaveValue('7');
-  await expect(page.getByLabel('Inputs')).toHaveValue('Room|select;Kitchen;Bath');
 });
 
 test('manages script variables', async ({ page }) => {

@@ -1,0 +1,10 @@
+# Allowlist: secrets, user data and music must never enter an image.
+*
+!gateway
+!index.html
+!package.json
+!package-lock.json
+!public
+!src
+!tsconfig.json
+!vite.config.ts

@@ -3,7 +3,7 @@ import { ApiError, call } from '../../api/client';
 import type { HomeIcon, Methods } from '../../api/types';
 import { t } from '../../i18n';
 
-/** Shared with classic myMPD, so existing shortcuts show up here and new ones there. */
+/** In myMPD's format, since shortcuts can be imported from there. */
 export const homeIconsQuery = queryOptions({
   queryKey: ['home'],
   queryFn: async () => (await call('HOME_ICON_LIST', { offset: 0, limit: 100 })).data,
@@ -14,8 +14,8 @@ export type Action =
   | { kind: 'script'; script: string; arguments: string[] }
   | { kind: 'queue'; add: () => Promise<unknown> }
   | { kind: 'link'; href: string }
-  /** Something only the classic UI can do. */
-  | { kind: 'classic' };
+  /** Something that only myMPD's own web page could do. */
+  | { kind: 'unknown' };
 
 type Place = 'APPEND' | 'REPLACE' | 'INSERT';
 
@@ -58,7 +58,7 @@ function queueAction(type: string, ids: string[], place: Place, play: boolean): 
     case 'work':
       return send('ALBUM_TAG', { albumid: first, tag: type, value: second });
     default:
-      return { kind: 'classic' };
+      return { kind: 'unknown' };
   }
 }
 
@@ -70,7 +70,7 @@ export function actionOf({ cmd = '', options = [] }: HomeIcon): Action {
   // Anything but a web address, such as "javascript:", could run code in this page.
   if (cmd === 'openExternalLink' && /^https?:\/\//i.test(first)) return { kind: 'link', href: first };
   const queue = Object.hasOwn(QUEUE_COMMANDS, cmd) ? QUEUE_COMMANDS[cmd] : undefined;
-  return queue && rest.length > 0 ? queueAction(first, rest, queue.place, queue.play) : { kind: 'classic' };
+  return queue && rest.length > 0 ? queueAction(first, rest, queue.place, queue.play) : { kind: 'unknown' };
 }
 
 /** Icons have no ID, only a position, which may have changed on another device. */

@@ -17,7 +17,6 @@ export const en = {
   },
   menu: {
     open: 'Menu',
-    classic: 'Open classic myMPD',
     logOut: 'Log out',
     logOutEverywhere: 'Log out on all devices',
     loggedInAs: (name: string) => `Logged in as ${name}`,
@@ -107,7 +106,7 @@ export const en = {
     earlier: (name: string) => `Move shortcut ${name} earlier`,
     later: (name: string) => `Move shortcut ${name} later`,
     changed: 'The shortcuts changed on another device. Try again.',
-    classicOnly: 'This shortcut only works in classic myMPD.',
+    unknown: 'This shortcut was made for myMPD’s own page and doesn’t work here.',
   },
   scripts: {
     title: 'Scripts',
@@ -126,7 +125,7 @@ export const en = {
   scriptEditor: {
     newScript: 'New script',
     order: 'Position',
-    orderHint: 'Position in classic myMPD’s script menu, from 0 to 99. 0 hides the script there.',
+    orderHint: 'Kept for scripts from myMPD, from 0 to 99. HomeJuke doesn’t use it.',
     renameHint: 'Shortcuts, widgets, timers and triggers that use the old name will stop working.',
     inputs: 'Inputs, one per line',
     inputsHint:

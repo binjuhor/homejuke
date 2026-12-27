@@ -1,0 +1,116 @@
+name: homejuke
+
+services:
+  # Plays the music.
+  mpd:
+    image: tobi312/rpi-mpd:alpine
+    restart: unless-stopped
+    group_add:
+      - "${AUDIO_GID:-29}"
+    devices:
+      - "/dev/snd:/dev/snd"
+    volumes:
+      - ${MUSIC_DIR:-./music}:/var/lib/mpd/music
+      - ./data/playlists:/var/lib/mpd/playlists
+      - ./data/mpd:/var/lib/mpd/data
+      - ./mpd.conf:/etc/mpd.conf:ro
+    configs:
+      - source: speakers
+        target: /etc/mpd-speakers.conf
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "6600"]
+      interval: 2s
+      retries: 30
+
+  # Has no login of its own, so never publish its port.
+  server:
+    build: ./server
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      mpd:
+        condition: service_healthy
+      scripts:
+        condition: service_healthy
+    environment:
+      - MYMPD_ADDRESS=none
+      - DATA_FOLDER=/data
+      - MUSIC_FOLDER=/music
+      - SCRIPTS_ADDRESS=scripts:8080
+    volumes:
+      - ./data/homejuke:/data
+      - ${MUSIC_DIR:-./music}:/music:ro
+      # Timers follow the clock of this machine.
+      - type: bind
+        source: /etc/localtime
+        target: /etc/localtime
+        read_only: true
+        bind:
+          create_host_path: false
+
+  # Runs the scripts, which can do anything in here. Never give it accounts, tokens or the server's data.
+  scripts:
+    build:
+      context: ./server
+      target: scripts
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      - SERVER_ADDRESS=server:8080
+    tmpfs:
+      - /tmp:uid=1000,gid=1000
+    volumes:
+      - ${MUSIC_DIR:-./music}:/var/lib/mpd/music
+
+  # Optional. Turned on with COMPOSE_PROFILES=nct in .env.
+  nct-proxy:
+    build: ./nct-proxy
+    restart: unless-stopped
+    profiles: ["nct"]
+    user: "1000:1000"
+    init: true
+    volumes:
+      # The whole folder, since Docker would create a missing token.txt as a folder.
+      - ./data/nct:/config:ro
+
+  # Accounts, sessions and live updates.
+  auth:
+    build: ./auth
+    restart: unless-stopped
+    init: true
+    environment:
+      - SESSION_DAYS=${SESSION_DAYS:-30}
+      - SERVER_ADDRESS=server:8080
+    volumes:
+      - ./data/accounts:/data
+
+  # Serves the web app, and refuses every request without a session.
+  gateway:
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - auth
+      - server
+    ports:
+      # IPv4 only: Docker hides the addresses of IPv6 clients, and the login limit needs them.
+      - "0.0.0.0:${HTTP_PORT:-8085}:8080"
+    environment:
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
+
+configs:
+  speakers:
+    content: |
+      audio_output {
+          type            "alsa"
+          name            "${SPEAKER_NAME:-Speakers}"
+          device          "${SOUND_DEVICE:-plughw:0,0}"
+          mixer_type      "software"
+      }

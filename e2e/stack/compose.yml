@@ -1,0 +1,113 @@
+# Separate copy of the stack for tests: no sound card, no real accounts or data.
+#   docker compose -f e2e/stack/compose.yml up -d --build --wait
+#   docker compose -f e2e/stack/compose.yml down -v
+# For a second copy next to it, set E2E_PORT and pass another project name with -p.
+name: homejuke-e2e
+
+services:
+  fixtures:
+    build:
+      context: ../../server
+      target: scripts
+    user: root
+    entrypoint: ["sh", "/fixtures.sh"]
+    volumes:
+      - ./fixtures.sh:/fixtures.sh:ro
+      - music:/music
+      - scripts:/scripts
+      - ../../scripts:/real-scripts:ro
+      - ./scripts:/test-scripts:ro
+
+  mpd:
+    image: tobi312/rpi-mpd:alpine
+    entrypoint: ["mpd", "--no-daemon", "--stderr", "/etc/mpd.conf"]
+    depends_on:
+      fixtures:
+        condition: service_completed_successfully
+    volumes:
+      - ./mpd.conf:/etc/mpd.conf:ro
+      - music:/music:ro
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "6600"]
+      interval: 2s
+      retries: 30
+
+  server:
+    build: ../../server
+    init: true
+    read_only: true
+    depends_on:
+      mpd:
+        condition: service_healthy
+      scripts:
+        condition: service_healthy
+    environment:
+      - MYMPD_ADDRESS=none
+      - DATA_FOLDER=/data
+      - MUSIC_FOLDER=/music
+      - SCRIPTS_ADDRESS=scripts:8080
+    tmpfs:
+      - /data:uid=1000,gid=1000
+    volumes:
+      - scripts:/data/scripts
+      - music:/music:ro
+
+  scripts:
+    build:
+      context: ../../server
+      target: scripts
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      - SERVER_ADDRESS=server:8080
+    depends_on:
+      fixtures:
+        condition: service_completed_successfully
+    tmpfs:
+      - /tmp:uid=1000,gid=1000
+    volumes:
+      - music:/var/lib/mpd/music
+      - ./fake-yt-dlp:/usr/bin/yt-dlp:ro
+
+  nct-proxy:
+    image: python:3.11-slim
+    init: true
+    command: ["python", "/fake-nct.py"]
+    volumes:
+      - ./fake-nct.py:/fake-nct.py:ro
+      - music:/music:ro
+
+  auth:
+    build: ../../auth
+    init: true
+    environment:
+      - SERVER_ADDRESS=server:8080
+    tmpfs:
+      - /data:uid=1000,gid=1000
+    command:
+      - sh
+      - -c
+      - |
+        python - <<END
+        import auth, os
+        account = lambda role: {"password": auth.hash_password("test-password", os.urandom(16)), "role": role}
+        auth.save_users({"tester": account("admin"), "guest": account("user"), "leaver": account("user")})
+        END
+        exec python auth.py serve
+
+  gateway:
+    build:
+      context: ../..
+      dockerfile: gateway/Dockerfile
+    depends_on:
+      - auth
+      - server
+      - nct-proxy
+    ports:
+      - "127.0.0.1:${E2E_PORT:-18085}:8080"
+
+volumes:
+  scripts:
+  music:

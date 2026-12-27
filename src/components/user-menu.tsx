@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink, Keyboard, LogOut, Menu, MonitorSmartphone, Settings } from 'lucide-react';
+import { Keyboard, LogOut, Menu, MonitorSmartphone, Settings } from 'lucide-react';
 import { useState } from 'react';
 import { accountQuery } from '../api/account';
-import { CLASSIC_URL, LOGOUT_EVERYWHERE_URL, LOGOUT_URL } from '../config';
+import { LOGOUT_EVERYWHERE_URL, LOGOUT_URL } from '../config';
 import { t } from '../i18n';
 import { PageLink, pathTo } from '../lib/router';
 import { applyTheme, savedTheme, THEMES } from '../lib/theme';
@@ -65,9 +65,6 @@ export function UserMenu() {
         >
           <Keyboard size={18} aria-hidden /> {t.keyboard.title}
         </button>
-        <a href={CLASSIC_URL} className={itemClass}>
-          <ExternalLink size={18} aria-hidden /> {t.menu.classic}
-        </a>
         <form method="post" action={LOGOUT_URL}>
           <button className={itemClass}>
             <LogOut size={18} aria-hidden /> {t.menu.logOut}

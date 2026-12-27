@@ -14,3 +14,9 @@ test-results/
 
 # Compiled Python files
 *.pyc
+
+# Music and data of this machine: keep the folders, ignore their files
+/data/**
+/music/**
+!/data/**/
+!.gitkeep

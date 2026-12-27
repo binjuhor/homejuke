@@ -44,6 +44,8 @@ test('is controlled with the keyboard, unless that is turned off', async ({ page
   await page.getByRole('slider', { name: 'Volume' }).focus();
   await page.keyboard.press('Space');
   await expect.poll(async () => (await state()).state).toBe('play');
+  // The key does what the button shows, so the page has to know first.
+  await expect(page.getByRole('button', { name: 'Pause' }).first()).toBeVisible();
   await page.keyboard.down('Space');
   await page.keyboard.down('Space');
   await page.keyboard.up('Space');

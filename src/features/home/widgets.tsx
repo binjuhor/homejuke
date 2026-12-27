@@ -96,7 +96,7 @@ export function Widgets() {
               id="widgets-edit"
               aria-label={editing ? undefined : t.widgets.editAll}
               onClick={() => setEditing(!editing)}
-              className="h-9 px-2 text-sm text-muted hover:text-ink"
+              className="h-9 max-md:h-11 px-2 text-sm text-muted hover:text-ink"
             >
               {editing ? t.shortcuts.done : t.common.edit}
             </button>
