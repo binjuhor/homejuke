@@ -40,6 +40,18 @@ test('is controlled with the keyboard, unless that is turned off', async ({ page
   await expect.poll(async () => (await state()).state).toBe('pause');
   await page.keyboard.press('l');
   await expect.poll(async () => (await state()).elapsedTime).toBeGreaterThanOrEqual(10);
+  // Also after using a slider, and without scrolling while a key is held.
+  await page.getByRole('slider', { name: 'Volume' }).focus();
+  await page.keyboard.press('Space');
+  await expect.poll(async () => (await state()).state).toBe('play');
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
+  await expect.poll(async () => (await state()).state).toBe('pause');
+  const before = (await state()).elapsedTime;
+  await page.keyboard.press('l');
+  await page.keyboard.press('l');
+  await expect.poll(async () => (await state()).elapsedTime).toBeGreaterThanOrEqual(before + 19);
   await page.keyboard.press('/');
   await expect(page.getByRole('searchbox')).toBeFocused();
   // Typing is not a command.
@@ -47,6 +59,11 @@ test('is controlled with the keyboard, unless that is turned off', async ({ page
   await expect(page.getByRole('searchbox')).toHaveValue('n p');
   expect((await state()).state).toBe('pause');
   expect((await state()).songPos).toBe(0);
+  await expect(page.getByText('No songs match')).toBeVisible();
+  await page.getByText('No songs match').click();
+  await page.keyboard.press('/');
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  await expect(page.getByRole('searchbox')).toHaveValue('n p');
 
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('button', { name: 'Keyboard shortcuts' }).click();

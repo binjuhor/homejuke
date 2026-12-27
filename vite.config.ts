@@ -15,7 +15,7 @@ export default defineConfig({
   build: { assetsInlineLimit: 0 },
   server: {
     proxy: {
-      ...Object.fromEntries(gatewayPaths.map((path) => [path, gateway])),
+      ...Object.fromEntries(gatewayPaths.map((path) => [path, { target: gateway }])),
       '/ws': { target: gateway, ws: true },
     },
   },

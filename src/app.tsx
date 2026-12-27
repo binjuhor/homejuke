@@ -34,7 +34,7 @@ import { t } from './i18n';
 import { parsePath, useHash } from './lib/router';
 import { songArtist, songTitle } from './lib/song-text';
 
-const SYNC_MS = 10_000;
+const SYNC_MS = 3_000;
 const LENGTH_CHECKS_MS = [400, 1_000, 2_000, 4_000, 7_000];
 
 /** Keeps the query cache in step with the server. Returns whether it is connected. */

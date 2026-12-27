@@ -10,7 +10,7 @@ let stopRestoring: (() => void) | null = null;
 /** Remembers the position in the current history entry. Call this before leaving a page. */
 export function savePosition(): void {
   window.clearTimeout(saveTimer);
-  if (!stopRestoring) window.history.replaceState({ scrollY: window.scrollY }, '');
+  if (!stopRestoring) window.history.replaceState({ ...window.history.state, scrollY: window.scrollY }, '');
 }
 
 /** Browsers limit how often a history entry may change, so this doesn't save every step. */

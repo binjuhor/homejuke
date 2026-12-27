@@ -56,13 +56,16 @@ test.describe('sessions', () => {
           socket.onopen = () => socket.send('id:1');
           socket.onmessage = ({ data }) => data === 'ok' && document.body.setAttribute('data-live', '');
           socket.onclose = () => resolve('closed');
-          setTimeout(() => resolve('still open'), 9_000);
+          // Keeps the connection busy, which must not delay the end.
+          setInterval(() => socket.readyState === WebSocket.OPEN && socket.send('ping'), 900);
         }),
     ).catch(() => 'closed'); // The app itself may already have moved on to the login page.
     await expect(page.locator('body[data-live]')).toBeAttached();
     await mine.request.post('/logout');
+    const loggedOut = Date.now();
     expect((await copy.request.get('/me')).status()).toBe(401);
     expect(await closed).toBe('closed');
+    expect(Date.now() - loggedOut).toBeLessThan(7_000);
     await expect(page).toHaveURL(/\/login/, { timeout: 12_000 });
     await mine.close();
     await copy.close();
@@ -81,6 +84,16 @@ test.describe('sessions', () => {
     await laptop.request.post('/login', { form: leaver });
     expect((await laptop.request.get('/me')).status()).toBe(200);
     for (const device of devices) await device.close();
+  });
+
+  test('other services on the same server can’t use a session', async ({ browser, baseURL }) => {
+    const mine = await browser.newContext({ baseURL, ...from('10.0.0.4') });
+    await mine.request.post('/login', { form: leaver });
+    const headers = { Origin: baseURL!.replace(/\d+$/, '9999') };
+    expect((await mine.request.post('/logout?all=1', { headers })).status()).toBe(403);
+    expect((await mine.request.get('/ws/default', { headers: { ...headers, Upgrade: 'websocket' } })).status()).toBe(403);
+    expect((await mine.request.get('/me')).status()).toBe(200);
+    await mine.close();
   });
 
   test('limits login attempts', async ({ playwright, baseURL }) => {
@@ -110,6 +123,8 @@ test('classic myMPD still works at its own address', async ({ page }) => {
   await expect(page).toHaveTitle(/myMPD|Song/);
   await page.reload();
   await expect(page).toHaveURL(/\/\?classic=1(#.*)?$/);
+  await page.goto('/?action=clickStop');
+  await expect(page).toHaveTitle(/myMPD|Song/);
   // Added by the gateway's custom.js. Logging out from here must lead back here.
   const logOut = page.locator('#offcanvasMenu form[action^="/logout"]');
   await expect(logOut).toHaveAttribute('action', '/logout?next=classic');

@@ -42,6 +42,17 @@ test.describe('on a phone', () => {
     await expect(bar).toBeVisible();
   });
 
+  test('closing the player never leaves the app', async ({ page }) => {
+    await page.goto('/login?next=app'); // Another page before the app.
+    await page.goto('/app/?other');
+    await open(page, 'playing');
+    await page.getByRole('link', { name: 'Library' }).click();
+    await expect(page).toHaveURL(/#\/library/);
+    await page.goBack();
+    await page.getByRole('button', { name: 'Close player' }).click();
+    await expect(page).toHaveURL(/\/app\/#\/$/);
+  });
+
   test('offers less common actions in a menu', async ({ page }) => {
     await open(page, 'search/Second');
     await page.getByRole('button', { name: 'More for Second Song' }).click();

@@ -3,7 +3,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { call } from '../../api/client';
 import { playerStateQuery } from '../../api/queries';
 import { showToast } from '../../components/toasts';
-import { navigate, pathTo } from '../../lib/router';
+import { navigate, parsePath, pathTo } from '../../lib/router';
 import { togglePlay } from './controls';
 import { elapsedAt } from './progress';
 
@@ -28,11 +28,16 @@ export function useKeyboardOn(): boolean {
 }
 
 /** Leaves keys alone where they already do something, such as typing or pressing a focused button. */
-function isTaken({ target, ctrlKey, metaKey, altKey, repeat, defaultPrevented }: KeyboardEvent, key: string): boolean {
-  if (ctrlKey || metaKey || altKey || repeat || defaultPrevented || document.querySelector('dialog[open]')) return true;
+function isTaken({ target, ctrlKey, metaKey, altKey, defaultPrevented }: KeyboardEvent, key: string): boolean {
+  if (ctrlKey || metaKey || altKey || defaultPrevented || document.querySelector('dialog[open]')) return true;
   const element = target instanceof HTMLElement ? target : null;
-  if (element?.closest('input, textarea, select, [contenteditable]')) return true;
-  return key === ' ' && element?.closest('button, a, summary, [role=button]') != null;
+  if (element?.closest('input:not([type=range], [type=checkbox], [type=radio]), textarea, select, [contenteditable]')) return true;
+  return key === ' ' && element?.closest('button, a, summary, input:not([type=range]), [role=button]') != null;
+}
+
+function openSearch(): void {
+  if (parsePath(window.location.hash)[0] !== 'search') navigate(pathTo('search'));
+  else document.querySelector<HTMLInputElement>('main input[type=search]')?.select();
 }
 
 export function useKeyboard(): void {
@@ -44,8 +49,12 @@ export function useKeyboard(): void {
       const state = client.getQueryData(playerStateQuery.queryKey);
       if (!state?.totalTime) return;
       const seek = Math.round(Math.min(Math.max(elapsedAt(state, Date.now()) + seconds, 0), state.totalTime - 1));
-      await call('PLAYER_SEEK_CURRENT', { seek, relative: false });
+      // Before the request, so that pressing the key again continues from here.
       client.setQueryData(playerStateQuery.queryKey, { ...state, elapsedTime: seek, receivedAt: Date.now() });
+      await call('PLAYER_SEEK_CURRENT', { seek, relative: false }).catch((error: Error) => {
+        void client.invalidateQueries({ queryKey: playerStateQuery.queryKey });
+        throw error;
+      });
     };
     const actions: Record<string, () => Promise<unknown> | void> = {
       ' ': () => togglePlay(client.getQueryData(playerStateQuery.queryKey)?.state),
@@ -53,12 +62,13 @@ export function useKeyboard(): void {
       p: () => call('PLAYER_PREV'),
       j: () => seekBy(-SEEK_SECONDS),
       l: () => seekBy(SEEK_SECONDS),
-      '/': () => navigate(pathTo('search')),
+      '/': openSearch,
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
       if (!Object.hasOwn(actions, key) || isTaken(event, key)) return;
       event.preventDefault();
+      if (event.repeat) return;
       void Promise.resolve(actions[key]!()).catch((error: Error) => showToast(error.message, 'error'));
     };
     window.addEventListener('keydown', onKeyDown);

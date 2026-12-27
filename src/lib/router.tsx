@@ -25,8 +25,10 @@ export function useHash(): string {
 }
 
 export function navigate(href: string, { replace = false } = {}): void {
-  if (replace) window.location.replace(href);
-  else {
+  if (replace) {
+    replacing = href !== window.location.hash;
+    window.location.replace(href);
+  } else {
     savePosition();
     window.location.hash = href;
   }
@@ -52,11 +54,23 @@ export function PageLink({ onClick, ...props }: ComponentProps<'a'>) {
   );
 }
 
-/** Pages opened here, so going back never leaves the app. */
-let opened = 0;
-window.addEventListener('hashchange', () => opened++);
+// Each history entry knows how many pages of this app come before it.
+let depth: number = window.history.state?.depth ?? 0;
+let replacing = false;
 
+function rememberDepth(): void {
+  window.history.replaceState({ ...window.history.state, depth }, '');
+}
+rememberDepth();
+window.addEventListener('hashchange', () => {
+  const known: number | undefined = window.history.state?.depth;
+  depth = known ?? (replacing ? depth : depth + 1);
+  replacing = false;
+  if (known === undefined) rememberDepth();
+});
+
+/** Returns to the page before, or to the start page if that would leave the app. */
 export function goBack(): void {
-  if (opened > 0) window.history.back();
+  if (depth > 0) window.history.back();
   else navigate('#/', { replace: true });
 }
