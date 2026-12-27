@@ -5,6 +5,18 @@ services:
   mpd:
     image: tobi312/rpi-mpd:alpine
     restart: unless-stopped
+    init: true
+    # MPD stops for good if it can't open the song it was playing. After a reboot all containers start at
+    # once, whatever their order here, so with NCT songs in the queue it has to wait for their helper.
+    command:
+      - sh
+      - -c
+      - |
+        if grep -qs "http://nct-proxy:" /var/lib/mpd/data/state; then
+            timeout 40 sh -c 'until nc -z -w 2 nct-proxy 5000 2>/dev/null; do sleep 1; done' ||
+                echo "The NCT helper is not running, so its songs can't play."
+        fi
+        exec mpd --no-daemon --stdout /etc/mpd.conf
     group_add:
       - "${AUDIO_GID:-29}"
     devices:
