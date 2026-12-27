@@ -1,10 +1,10 @@
 //! A small client for MPD's text protocol: https://mpd.readthedocs.io/en/stable/protocol.html
 
-use std::{fmt, time::Duration};
+use std::{fmt, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::TcpStream,
-    sync::Mutex,
+    sync::{Mutex, watch},
     time::{Instant, timeout},
 };
 
@@ -78,7 +78,20 @@ impl Command {
     }
 }
 
+/// Where MPD is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Address {
+    /// Host and port.
+    pub place: String,
+    /// Empty if there is none.
+    pub password: String,
+}
+
+/// Shared by all connections, since the address can change while the server runs.
+pub type SharedAddress = Arc<watch::Sender<Address>>;
+
 pub struct Connection {
+    address: Address,
     stream: BufReader<TcpStream>,
     last_used: Instant,
     /// Version of the protocol, such as "0.24.0".
@@ -86,12 +99,13 @@ pub struct Connection {
 }
 
 impl Connection {
-    pub async fn open(address: &str) -> Result<Self, Error> {
-        let stream = timeout(CONNECT_TIMEOUT, TcpStream::connect(address))
+    pub async fn open(address: Address) -> Result<Self, Error> {
+        let stream = timeout(CONNECT_TIMEOUT, TcpStream::connect(&address.place))
             .await
             .map_err(|_| Error::Offline("connecting took too long".into()))??;
         stream.set_nodelay(true)?;
         let mut connection = Connection {
+            address,
             stream: BufReader::new(stream),
             last_used: Instant::now(),
             version: String::new(),
@@ -103,6 +117,11 @@ impl Connection {
             return Err(Error::Offline("this is not MPD".into()));
         };
         connection.version = version.to_string();
+        if !connection.address.password.is_empty() {
+            let command = Command::new("password").arg(&connection.address.password);
+            let login = timeout(CONNECT_TIMEOUT, connection.run(&[command])).await;
+            login.map_err(|_| Error::Offline("no reply to the password".into()))??;
+        }
         Ok(connection)
     }
 
@@ -231,12 +250,12 @@ fn refusal(line: &str) -> Error {
 
 /// Runs commands one after another over a shared connection.
 pub struct Client {
-    pub address: String,
+    pub address: SharedAddress,
     connection: Mutex<Option<Connection>>,
 }
 
 impl Client {
-    pub fn new(address: String) -> Self {
+    pub fn new(address: SharedAddress) -> Self {
         Client {
             address,
             connection: Mutex::new(None),
@@ -246,16 +265,18 @@ impl Client {
     /// Only put a connection back after a complete reply. A request that is cancelled halfway leaves
     /// unread lines behind, which the next command would take for its own.
     async fn take(&self, shared: &mut Option<Connection>) -> Result<Connection, Error> {
+        let address = self.address.borrow().clone();
         match shared.take() {
+            Some(connection) if connection.address != address => Connection::open(address).await,
             Some(mut connection) if connection.last_used.elapsed() > CHECK_AFTER => {
                 let ping = [Command::new("ping")];
                 match timeout(CONNECT_TIMEOUT, connection.run(&ping)).await {
                     Ok(Ok(_)) => Ok(connection),
-                    _ => Connection::open(&self.address).await,
+                    _ => Connection::open(address).await,
                 }
             }
             Some(connection) => Ok(connection),
-            None => Connection::open(&self.address).await,
+            None => Connection::open(address).await,
         }
     }
 

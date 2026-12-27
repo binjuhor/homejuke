@@ -11,3 +11,6 @@ test-results/
 
 # Some people ignore docs/ in their global Git settings
 !/docs/
+
+# Compiled Python files
+*.pyc

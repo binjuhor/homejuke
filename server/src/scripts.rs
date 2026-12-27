@@ -31,6 +31,8 @@ use tokio::{
 
 /// The only place that scripts are imported from.
 pub const COLLECTION: &str = "https://raw.githubusercontent.com/jcorporation/mympd-scripts/main/";
+/// Where people can look at it.
+pub const COLLECTION_PAGE: &str = "https://github.com/jcorporation/mympd-scripts/tree/main/";
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(20);
 const MAX_DOWNLOAD: usize = 4 * 1024 * 1024;
 const MAX_OUTPUT: usize = 64 * 1024 * 1024;

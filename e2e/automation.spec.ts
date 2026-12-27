@@ -1,7 +1,7 @@
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { expect, type Page, test } from '@playwright/test';
 import { SIGNING_KEY } from '../src/features/scripts/signature';
-import { api } from './api';
+import { api, withoutMympd } from './api';
 
 const paging = { offset: 0, limit: 100 };
 const list = async (page: Page, method: string) => (await api(page, method, paging)).result.data as any[];
@@ -155,6 +155,7 @@ test('refuses input names that myMPD would drop at its next start', async ({ pag
 });
 
 test('shares scripts with classic myMPD in both directions', async ({ page, context }) => {
+  test.skip(withoutMympd, 'There is no myMPD here');
   await page.goto('/app/#/scripts/new');
   await page.getByLabel('Name').fill('Made here');
   await page.getByLabel('Position').fill('7');

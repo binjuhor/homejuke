@@ -22,7 +22,7 @@ The browser tests in `e2e/` need the test server of the Docker setup, which star
 
 ## The server
 
-`server/` is written in Rust and will replace myMPD step by step. So far it answers the methods for the player, the queue, the library and playlists, sends the live updates about the first two, and serves full-size covers. It passes everything else on to myMPD, such as small covers and the list of recently played songs. It has no login, so it must stay behind the gateway.
+`server/` is written in Rust and replaces myMPD step by step. Next to myMPD, it takes over more with each of the settings below and passes on the rest. It can also run without myMPD. It has no login, so it must stay behind the gateway.
 
 ```bash
 cd server
@@ -31,7 +31,7 @@ cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 
 MPD reads the covers, so the server needs no access to your music. Only lyrics and booklets come from the music folder. To let the server read them, mount the folder read-only and set `MUSIC_FOLDER` to its path in the container. Without it, myMPD keeps looking for them.
 
-With `DATA_FOLDER`, the server also runs the jukebox, smart playlists, radio stations and presets, and keeps their data in an SQLite file in that folder. Don't set it for a player in use yet: nothing copies the existing data from myMPD so far. Without it, myMPD does all of this.
+With `DATA_FOLDER`, the server also runs the jukebox, smart playlists, radio stations and presets, and keeps their data in an SQLite file in that folder. Without it, myMPD does all of this. For a player in use, import the data from myMPD first.
 
 With `SCRIPTS_ADDRESS` as well, the server takes over scripts, timers, triggers, ratings and the home page. Scripts can run any command, so they run in a container of their own, which is built from the same `Dockerfile` with `--target scripts`:
 
@@ -39,6 +39,16 @@ With `SCRIPTS_ADDRESS` as well, the server takes over scripts, timers, triggers,
 - Mount the music folder at `/var/lib/mpd/music`, where scripts save downloads. The container needs a writable `/tmp` and nothing else. Never give it the data of the server, the accounts or a token.
 - Scripts are files in the `scripts` folder of `DATA_FOLDER`, in the same format as myMPD's.
 - Timers follow the clock of the server. Set `TZ`, such as `TZ=Asia/Ho_Chi_Minh`.
+
+With `MYMPD_ADDRESS=none`, the server runs without myMPD. It then also keeps the settings, counts plays, lists recently played songs, and finds small covers and the pictures of radio stations. It needs `DATA_FOLDER` and `SCRIPTS_ADDRESS`, and `MUSIC_FOLDER` for lyrics, booklets and covers with other names than MPD knows. Pictures of your own go into the `pics` folder of `DATA_FOLDER`. To run the browser tests against it, set `HOMEJUKE_E2E_WITHOUT_MYMPD=1`, which leaves out those for classic myMPD.
+
+Stop myMPD before the switch, or both would run the timers, and make a copy of its data folder. This command imports the data, and only reads myMPD's folder:
+
+```bash
+homejuke-server import <data folder of myMPD>
+```
+
+`DATA_FOLDER` says where the data goes. If there is data already, the command stops. `--replace` replaces it and keeps a copy. Ratings, play counts and playlists are in MPD, so they stay as they are.
 
 `server/src/runner.lua` has the functions that scripts can use, after [myMPD's documentation](https://jcorporation.github.io/myMPD/luadoc/). Those for GPIO pins are missing.
 

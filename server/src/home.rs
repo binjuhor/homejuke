@@ -7,7 +7,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 
-const LIST: &str = "home";
+pub const LIST: &str = "home";
 
 fn at(items: &[Value], position: i64, message: &str) -> Result<usize, Problem> {
     let position = position as usize;

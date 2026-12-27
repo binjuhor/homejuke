@@ -9,7 +9,7 @@ use crate::{
     library::Library,
     mpd::{self, Command, Error, Pairs},
     playlists::check_name,
-    song,
+    settings, song,
     store::Kind,
     triggers,
 };
@@ -23,7 +23,7 @@ const CHECK_EVERY: Duration = Duration::from_secs(60);
 const OPERATORS: [&str; 8] = ["=", "<", ">", "eq", "lt", "gt", "contains", "starts_with"];
 const STICKER_SORTS: [&str; 4] = ["", "uri", "value", "value_int"];
 
-/// Settings of smart playlists, which are still kept by myMPD.
+/// Settings of smart playlists, which myMPD keeps if it is there.
 struct Settings {
     interval: u64,
     prefix: String,
@@ -32,6 +32,19 @@ struct Settings {
 }
 
 async fn settings(app: &App) -> Option<Settings> {
+    if app.standalone().is_some() {
+        let settings = settings::Settings::of(app);
+        let interval = settings.number("smartplsInterval") as u64;
+        return Some(Settings {
+            interval: if settings.flag("smartpls") {
+                interval
+            } else {
+                0
+            },
+            prefix: settings.text("smartplsPrefix").to_string(),
+            tags: settings.list("smartplsGenerateTagList"),
+        });
+    }
     let call =
         json!({ "jsonrpc": "2.0", "id": 0, "method": "MYMPD_API_SETTINGS_GET", "params": {} });
     let reply = ask_mympd(app, &call).await.ok()?;

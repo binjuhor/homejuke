@@ -20,7 +20,8 @@ export function About() {
       <Facts
         facts={[
           [APP_NAME, __APP_VERSION__],
-          ['myMPD', stats?.mympdVersion ?? '…'],
+          // Not needed any more in newer setups.
+          ...(stats?.mympdVersion ? [['myMPD', stats.mympdVersion] as const] : []),
           [text.protocol, stats?.mpdProtocolVersion ?? '…'],
         ]}
       />
