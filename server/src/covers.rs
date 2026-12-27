@@ -1,7 +1,7 @@
 //! Covers, which MPD reads from the song's folder or from the song itself. Small ones come from
 //! myMPD if it is there, since they can have files of their own, which MPD doesn't know.
 
-use crate::{App, files, forward, pictures, settings::Settings, song, triggers};
+use crate::{App, files, forward, pictures, settings::Settings, song, triggers, youtube};
 use axum::{
     body::Body,
     extract::{Path, Query, Request, State},
@@ -98,6 +98,9 @@ pub async fn placeholder(State(app): State<App>, request: Request) -> Response {
 async fn find_cover(app: &App, uri: &str, small: bool) -> Option<Response> {
     if uri.is_empty() {
         return None;
+    }
+    if let Some(video) = youtube::video(uri) {
+        return youtube::cover(app, video, small).await;
     }
     if song::is_stream(uri) {
         let station = app.automatic.as_ref()?.station(uri)?;

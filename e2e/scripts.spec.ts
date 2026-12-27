@@ -99,10 +99,14 @@ test('reorders and removes shortcuts, but never the wrong one', async ({ page })
 });
 
 test('only gives song names to people who are logged in', async ({ page, playwright, baseURL }) => {
-  expect((await page.request.get('/nct-info?url=abc')).status()).toBe(200);
-  expect((await page.request.post('/nct-info?url=abc')).status()).toBe(403);
+  for (const address of ['/nct-info?url=abc', '/youtube-info?id=dQw4w9WgXcQ']) {
+    expect((await page.request.get(address)).status()).toBe(200);
+    expect((await page.request.post(address)).status()).toBe(403);
+  }
   const visitor = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
-  expect((await visitor.get('/nct-info?url=abc')).status()).toBe(401);
+  for (const address of ['/nct-info?url=abc', '/youtube-info?id=dQw4w9WgXcQ']) {
+    expect((await visitor.get(address)).status()).toBe(401);
+  }
   await visitor.dispose();
 });
 

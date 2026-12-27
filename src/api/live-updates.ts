@@ -20,7 +20,7 @@ async function refetch(client: QueryClient, queryKey: QueryKey): Promise<void> {
 /** After a break, anything may have changed, except covers and names, which are slow to load. */
 export async function refreshAll(client: QueryClient): Promise<void> {
   await client.invalidateQueries({
-    predicate: ({ queryKey }) => !['cover', 'nct-info'].includes(String(queryKey[0])),
+    predicate: ({ queryKey }) => !['cover', 'song-name'].includes(String(queryKey[0])),
   });
 }
 

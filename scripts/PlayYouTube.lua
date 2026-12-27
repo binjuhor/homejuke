@@ -1,5 +1,6 @@
 -- {"order":1,"file":"","version":0,"arguments":["YoutubeLink"]}
 -- Optional argument for other clients: Play = "0" only adds the song to the queue.
+local HELPER = "http://youtube-proxy:5000"
 local MUSIC_DIR = "/var/lib/mpd/music/"
 local HOSTS = {
     ["youtube.com"] = true, ["www.youtube.com"] = true, ["m.youtube.com"] = true,
@@ -48,32 +49,30 @@ if not id then
     fail("This is not a link to a YouTube video.")
 end
 
-local file = find_download(id)
-if not file then
-    local output = run("mkdir -p " .. MUSIC_DIR .. "youtube && yt-dlp"
-        .. ' --extractor-args "youtube:player-client=default,-tv,web_safari,web_embedded"'
-        .. ' -f "bestaudio[ext=m4a]/bestaudio/best" -x --no-playlist --no-progress'
-        .. " --embed-metadata --embed-thumbnail --convert-thumbnails jpg"
-        .. ' -o "' .. MUSIC_DIR .. 'youtube/%(id)s.%(ext)s"'
-        .. ' -- "https://www.youtube.com/watch?v=' .. id .. '" 2>&1')
-    file = find_download(id)
-    if not file then
-        fail("YouTube download failed. " .. (output:match("ERROR: ([^\n]+)") or output:sub(-300)))
-    end
-    os.execute("chmod 644 " .. MUSIC_DIR .. file)
+-- Returns the reply and whether it is good news.
+local function ask_helper(path)
+    local reply = run('curl -s --max-time 90 -w "\n%{http_code}" "' .. HELPER .. path .. "?id=" .. id .. '"')
+    local text, status = reply:match("^(.*)\n(%d+)$")
+    return text or "", status or "000"
 end
 
--- MPD accepts the file only after its database update has finished.
-mympd.api("MYMPD_API_DATABASE_UPDATE", { uri = "youtube" })
-local rc, res
-for _ = 1, 15 do
-    os.execute("sleep 1")
-    rc, res = mympd.api("MYMPD_API_QUEUE_APPEND_URIS", {
-        uris = { file },
-        play = mympd_arguments.Play ~= "0",
-    })
-    if rc == 0 then
-        return "Added 1 song from YouTube."
+-- Songs from the time when they were downloaded still play from the disk.
+local uri = find_download(id)
+if not uri then
+    local reason, status = ask_helper("/resolve")
+    if status == "000" then
+        fail("The YouTube helper is not running. It needs \"youtube\" in COMPOSE_PROFILES.")
+    elseif status ~= "200" then
+        fail("This YouTube video can't be played. " .. reason)
     end
+    uri = HELPER .. "/stream?id=" .. id
 end
-fail("The song was downloaded, but MPD could not add it: " .. tostring(type(res) == "table" and res.message or res))
+
+local rc, res = mympd.api("MYMPD_API_QUEUE_APPEND_URIS", {
+    uris = { uri },
+    play = mympd_arguments.Play ~= "0",
+})
+if rc ~= 0 then
+    fail("MPD could not add the song: " .. tostring(type(res) == "table" and res.message or res))
+end
+return "Added 1 song from YouTube."

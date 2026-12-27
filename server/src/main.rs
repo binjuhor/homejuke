@@ -28,6 +28,7 @@ mod store;
 mod timers;
 mod triggers;
 mod web;
+mod youtube;
 
 use accounts::Accounts;
 use automatic::Automatic;

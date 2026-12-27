@@ -16,11 +16,10 @@ test.beforeEach(async ({ page }) => {
 test('plays a YouTube link with its title, artist and cover', async ({ page }) => {
   await field(page).fill('https://youtu.be/dQw4w9WgXcQ?si=abc');
   await page.getByRole('button', { name: 'Play now' }).click();
-  await expect(page.getByText('Downloading from YouTube')).toBeVisible();
   await expect(page.getByText('Added 1 song from YouTube.')).toBeVisible();
   await expect(heading(page)).toHaveText('Video dQw4w9WgXcQ');
   await expect(page.getByRole('region', { name: 'Now playing' })).toContainText('Test Channel');
-  await expect(page.getByRole('region', { name: 'Now playing' }).locator('img')).toHaveJSProperty('naturalWidth', 64);
+  await expect(page.getByRole('region', { name: 'Now playing' }).locator('img')).toHaveJSProperty('naturalWidth', 2);
   await expect(field(page)).toHaveValue('');
 });
 
@@ -51,7 +50,7 @@ test('explains links it cannot use and keeps them', async ({ page }) => {
 
   await field(page).fill('https://youtu.be/unavailable');
   await page.getByRole('button', { name: 'Play now' }).click();
-  await expect(page.getByText(/^YouTube download failed. .*Video unavailable/)).toBeVisible();
+  await expect(page.getByText("This YouTube video can't be played. Video unavailable")).toBeVisible();
   await expect(heading(page)).toHaveText('Second Song');
 });
 
