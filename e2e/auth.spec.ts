@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { withoutMympd } from './api';
 import { account, leaver } from './log-in';
 
 test.describe('without a session', () => {
@@ -119,21 +118,9 @@ test('phones can load what they need to install the app', async ({ playwright, b
   await request.dispose();
 });
 
-test('classic myMPD still works at its own address', async ({ page }) => {
-  test.skip(withoutMympd, 'There is no myMPD here');
-  await page.goto('/?classic=1');
-  await expect(page).toHaveTitle(/myMPD|Song/);
-  await page.reload();
-  await expect(page).toHaveURL(/\/\?classic=1(#.*)?$/);
-  await page.goto('/?action=clickStop');
-  await expect(page).toHaveTitle(/myMPD|Song/);
-  // Added by the gateway's custom.js. Logging out from here must lead back here.
-  const logOut = page.locator('#offcanvasMenu form[action^="/logout"]');
-  await expect(logOut).toHaveAttribute('action', '/logout?next=classic');
-  await page.context().clearCookies();
-  await page.goto('/login?next=classic');
-  await page.getByLabel('Username').fill(account.username);
-  await page.getByLabel('Password').fill(account.password);
-  await page.getByRole('button', { name: 'Log in' }).click();
-  await expect(page).toHaveURL(/\/\?classic=1(#.*)?$/);
+test('old addresses lead to the app', async ({ page }) => {
+  for (const address of ['/', '/?classic=1']) {
+    await page.goto(address);
+    await expect(page, address).toHaveURL(/\/app\//);
+  }
 });

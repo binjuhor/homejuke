@@ -33,6 +33,24 @@ jobs:
       - run: cargo test --locked
       - run: docker build .
 
+  setup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose --profile nct config --quiet
+      - run: docker build nct-proxy
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci && npx playwright install --with-deps --only-shell chromium
+      - run: e2e/run.sh 2
+
   secrets:
     runs-on: ubuntu-latest
     steps:

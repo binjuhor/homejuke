@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 import { account, sessionOf } from './e2e/log-in';
 
-// Runs against the silent test stack in the my-mdp repo: e2e/compose.yml.
+// Runs against the silent test stack, which e2e/run.sh starts.
 export default defineConfig({
   testDir: 'e2e',
   outputDir: `${process.env.HOMEJUKE_E2E_OUTPUT ?? 'test-results'}/failures`,

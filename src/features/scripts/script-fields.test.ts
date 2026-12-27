@@ -59,13 +59,13 @@ it('understands shortcuts made in classic myMPD', () => {
   });
   expect(actionOf(icon('execScriptFromOptions', 'Plain', ''))).toMatchObject({ arguments: [] });
   expect(actionOf(icon('replaceQueue', 'plist', 'Boots')).kind).toBe('queue');
-  expect(actionOf(icon('appGoto', 'Browse')).kind).toBe('classic');
-  expect(actionOf(icon('constructor', 'plist', 'x')).kind).toBe('classic');
+  expect(actionOf(icon('appGoto', 'Browse')).kind).toBe('unknown');
+  expect(actionOf(icon('constructor', 'plist', 'x')).kind).toBe('unknown');
 });
 
 it('never links to anything but web pages', () => {
   expect(actionOf(icon('openExternalLink', 'https://example.com', 'true')).kind).toBe('link');
-  expect(actionOf(icon('openExternalLink', 'javascript:alert(1)')).kind).toBe('classic');
+  expect(actionOf(icon('openExternalLink', 'javascript:alert(1)')).kind).toBe('unknown');
 });
 
 it('keeps a saved choice that the script no longer offers', () => {

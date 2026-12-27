@@ -1,10 +1,9 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { ExternalLink, ListMusic, type LucideIcon, SquareTerminal } from 'lucide-react';
+import { CircleHelp, ExternalLink, ListMusic, type LucideIcon, SquareTerminal } from 'lucide-react';
 import { useState } from 'react';
 import { useIsAdmin } from '../../api/account';
 import type { HomeIcon } from '../../api/types';
 import { showToast } from '../../components/toasts';
-import { CLASSIC_URL } from '../../config';
 import { t } from '../../i18n';
 import { scriptsQuery } from '../scripts/scripts-query';
 import { useRunScript } from '../scripts/use-run-script';
@@ -16,7 +15,7 @@ const icons: Record<Action['kind'], LucideIcon> = {
   script: SquareTerminal,
   queue: ListMusic,
   link: ExternalLink,
-  classic: ExternalLink,
+  unknown: CircleHelp,
 };
 
 const tileClass = 'flex h-11 max-w-56 items-center gap-2 rounded-full border border-line bg-surface px-4 text-sm font-medium';
@@ -31,6 +30,7 @@ function Tile({ icon }: { icon: HomeIcon }) {
     onSuccess: () => showToast(t.collection.queued),
   });
   function onClick(): void {
+    if (action.kind === 'unknown') showToast(t.shortcuts.unknown);
     if (action.kind === 'queue') add.mutate(action.add);
     if (action.kind !== 'script') return;
     // The inputs saved with a shortcut can be outdated, and are cut apart at commas.
@@ -43,16 +43,9 @@ function Tile({ icon }: { icon: HomeIcon }) {
       <span className="truncate">{icon.name}</span>
     </>
   );
-  if (action.kind === 'link' || action.kind === 'classic') {
-    const title = action.kind === 'classic' ? t.shortcuts.classicOnly : undefined;
+  if (action.kind === 'link') {
     return (
-      <a
-        href={action.kind === 'link' ? action.href : CLASSIC_URL}
-        target="_blank"
-        rel="noreferrer"
-        title={title}
-        className={tileClass}
-      >
+      <a href={action.href} target="_blank" rel="noreferrer" className={tileClass}>
         {content}
       </a>
     );

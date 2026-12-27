@@ -13,10 +13,22 @@ A web player for a home music box: control the music playing on your own machine
 
 <img src="docs/images/phone.png" alt="HomeJuke on a phone" width="300">
 
-HomeJuke is the user interface, with a server of its own in the making. [MPD](https://www.musicpd.org/) plays the music, and [myMPD](https://github.com/jcorporation/myMPD) provides the API and runs the scripts. The new server can already run without myMPD, but this has not been used for long. HomeJuke needs a server with a login, such as the Docker setup it is developed with.
+[MPD](https://www.musicpd.org/) plays the music through your sound card, and HomeJuke does the rest. It all runs in Docker.
 
-**Status:** early development. Made for myMPD 27.0.0.
+**Status:** early development.
+
+## Start
+
+You need a Linux computer with a sound card, and Docker with the Compose plugin. [Installing HomeJuke](docs/install.md) has the details, such as choosing the sound card.
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+docker compose exec auth python auth.py add <username>
+```
+
+Then open `http://<server-ip>:8085`.
 
 HomeJuke is an independent project. It is not connected to MPD, myMPD, WebradioDB, YouTube or NhacCuaTui. The YouTube and NhacCuaTui integrations are unofficial and off unless you install them. Check that you are allowed to use a service this way where you live.
 
-See [contributing](docs/CONTRIBUTING.md) for development.
+To reach it from elsewhere, see [using HomeJuke outside your home](docs/internet-access.md). For development, see [contributing](docs/CONTRIBUTING.md).

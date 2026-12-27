@@ -1,0 +1,133 @@
+# Installing HomeJuke
+
+You need a Linux computer with a sound card, `git`, and Docker with the Compose plugin (2.23.1 or newer). It runs on PCs (x86-64). 64-bit ARM, such as a Raspberry Pi 4, is not tested yet.
+
+## 1. Get the files
+
+```bash
+git clone <repo-url> homejuke
+cd homejuke
+cp .env.example .env
+```
+
+## 2. Choose the sound card
+
+```bash
+aplay -l                  # shows card and device numbers (package alsa-utils)
+getent group audio        # shows the group number, e.g. audio:x:29:
+```
+
+Enter both in `.env`, as `SOUND_DEVICE=plughw:<card>,<device>` and `AUDIO_GID`. If your music is in another folder, enter that as `MUSIC_DIR`.
+
+## 3. Prepare the folders
+
+HomeJuke runs as user 1000 and must be able to write to these folders. If `id -u` shows 1000, skip this step.
+
+```bash
+sudo chown 1000:1000 music data/accounts data/homejuke data/nct
+```
+
+## 4. Start, and create your account
+
+```bash
+docker compose up -d --build
+docker compose exec auth python auth.py add <username>
+```
+
+It asks for a password of at least 10 characters. The first account is an administrator.
+
+## 5. Check it works
+
+Copy a song into `music/`, open `http://<server-ip>:8085` and log in. Select **Settings > Library > Look for new music**, then play the song from **Library > Folders**. You should hear it on the speakers.
+
+## YouTube and NhacCuaTui links (optional)
+
+Each needs its script. HomeJuke only offers the services whose script is installed.
+
+```bash
+sudo install -d -o 1000 -g 1000 data/homejuke/scripts
+sudo install -o 1000 -g 1000 -m 600 scripts/PlayYouTube.lua data/homejuke/scripts/
+sudo install -o 1000 -g 1000 -m 600 scripts/PlayNCT.lua data/homejuke/scripts/
+```
+
+YouTube videos are downloaded to `youtube` in the music folder and kept there. NCT songs are streamed and not saved. These integrations are unofficial. Check that you are allowed to use the services this way.
+
+NhacCuaTui (NCT) also needs a helper service and a token:
+
+1. In `.env`, set `COMPOSE_PROFILES=nct`.
+2. Log in to NCT in a browser, and look at the site's requests in DevTools → Network. Copy the value of the `X-NCT-Token` request header.
+3. Save it in `data/nct/token.txt`, which Git ignores, and start the helper:
+
+```bash
+nano data/nct/token.txt
+sudo chown 1000 data/nct/token.txt && sudo chmod 600 data/nct/token.txt
+docker compose up -d --build
+```
+
+After changing the token, run `docker compose restart nct-proxy`.
+
+## Users
+
+```bash
+docker compose exec auth python auth.py list
+docker compose exec auth python auth.py add <username>          # add, or change the password
+docker compose exec auth python auth.py role <username> admin   # or: user
+docker compose exec auth python auth.py remove <username>
+```
+
+Changes apply immediately. Changing a password or removing a user also ends their sessions.
+
+| Role | Can do |
+|---|---|
+| `admin` | Everything |
+| `user` | Play music, change the queue and playlists, and run scripts. Can't change scripts, timers, triggers, the home page or settings |
+
+The first account is an admin and later ones are users, unless you add `admin` at the end of the `add` command.
+
+Only make people admins if you trust them: scripts run commands inside the `scripts` container, and can change your music folder.
+
+## Update
+
+```bash
+git pull
+docker compose pull --ignore-buildable
+docker compose build --pull
+docker compose up -d
+```
+
+If YouTube downloads fail, `yt-dlp` is probably outdated: run `docker compose build --pull --no-cache scripts`, then `docker compose up -d`.
+
+## Back up, or move to another computer
+
+Everything of yours is in `music/`, `data/` and `.env`.
+
+```bash
+docker compose stop
+sudo tar czf ../homejuke-backup.tar.gz music data .env
+docker compose start
+```
+
+On the new computer, do step 1, run `sudo tar xzf /path/to/homejuke-backup.tar.gz` inside `homejuke`, then do step 2 and start it. If you set `MUSIC_DIR`, copy that folder yourself. The backup contains password hashes and the NCT token, so keep it private.
+
+## Move from myMPD
+
+Stop myMPD, and do steps 1 to 3 without starting HomeJuke. Then import myMPD's data folder, which is only read:
+
+```bash
+docker compose run --rm --no-deps -v /path/to/mympd-data:/old:ro server homejuke-server import /old
+```
+
+Ratings, play counts and playlists are in MPD. To keep them, stop your old MPD and copy its playlists into `data/playlists/`, and its `state` file, database and sticker file into `data/mpd/`, with the names that `mpd.conf` lists.
+
+## Problems
+
+| Problem | Fix |
+|---|---|
+| No sound, or `Failed to open ALSA device` | Recheck step 2, then run `docker compose up -d`. Check the volume of the computer with `alsamixer`. |
+| `Device or resource busy` | Another program is using the sound card. Find it with `sudo fuser -v /dev/snd/*`. |
+| Permission errors in the logs, or every page returns 500 | Repeat step 3, then run `docker compose restart`. |
+| NCT links fail | The token may have expired, or the link is unavailable. Replace the token and look at `docker compose logs nct-proxy`. |
+| Login says 429 | Too many attempts. Wait a minute and try again. |
+| `Failed to create Avahi client` in the `mpd` logs | Harmless. |
+
+Never publish the ports of `server`, `scripts`, `mpd` or `nct-proxy`. They have no login of their own.

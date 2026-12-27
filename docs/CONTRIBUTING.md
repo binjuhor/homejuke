@@ -2,7 +2,7 @@
 
 ## Set up
 
-You need Node.js 24 and a running server with a login in front of myMPD.
+You need Node.js 24 and a running HomeJuke. See [installing](install.md).
 
 ```bash
 npm install
@@ -18,11 +18,17 @@ npm run typecheck
 npm test
 ```
 
-The browser tests in `e2e/` need the test server of the Docker setup, which starts them with `e2e/run.sh`. It has its own silent player, so it never touches your music.
+The browser tests use a separate, silent copy of HomeJuke, so they never touch your music:
+
+```bash
+npx playwright install --only-shell chromium
+e2e/run.sh                  # three copies share the tests
+e2e/run.sh 1 -g "timer"     # one copy, only some tests
+```
 
 ## The server
 
-`server/` is written in Rust and replaces myMPD step by step. Next to myMPD, it takes over more with each of the settings below and passes on the rest. It can also run without myMPD. It has no login, so it must stay behind the gateway.
+`server/` is written in Rust. It has no login, so it must stay behind `gateway/`, which asks `auth/` about every request. `compose.yml` runs it without myMPD. It can also run next to myMPD: then it takes over more with each of the settings below and passes on the rest.
 
 ```bash
 cd server
@@ -40,7 +46,7 @@ With `SCRIPTS_ADDRESS` as well, the server takes over scripts, timers, triggers,
 - Scripts are files in the `scripts` folder of `DATA_FOLDER`, in the same format as myMPD's.
 - Timers follow the clock of the server. Set `TZ`, such as `TZ=Asia/Ho_Chi_Minh`.
 
-With `MYMPD_ADDRESS=none`, the server runs without myMPD. It then also keeps the settings, counts plays, lists recently played songs, and finds small covers and the pictures of radio stations. It needs `DATA_FOLDER` and `SCRIPTS_ADDRESS`, and `MUSIC_FOLDER` for lyrics, booklets and covers with other names than MPD knows. Pictures of your own go into the `pics` folder of `DATA_FOLDER`. To run the browser tests against it, set `HOMEJUKE_E2E_WITHOUT_MYMPD=1`, which leaves out those for classic myMPD.
+With `MYMPD_ADDRESS=none`, the server runs without myMPD. It then also keeps the settings, counts plays, lists recently played songs, and finds small covers and the pictures of radio stations. It needs `DATA_FOLDER` and `SCRIPTS_ADDRESS`, and `MUSIC_FOLDER` for lyrics, booklets and covers with other names than MPD knows. Pictures of your own go into the `pics` folder of `DATA_FOLDER`.
 
 Stop myMPD before the switch, or both would run the timers, and make a copy of its data folder. This command imports the data, and only reads myMPD's folder:
 
