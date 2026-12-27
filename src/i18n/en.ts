@@ -286,6 +286,9 @@ export const en = {
     addToPlaylist: (title: string) => `Add ${title} to a playlist`,
     addFavourite: (title: string) => `Add ${title} to favourites`,
     removeFavourite: (title: string) => `Remove ${title} from favourites`,
+    download: (title: string) => `Download ${title}`,
+    downloadThis: 'Download',
+    preparingDownload: 'Preparing the download. This can take a few seconds…',
     name: {
       edit: 'Edit name',
       editOf: (title: string) => `Edit the name of ${title}`,

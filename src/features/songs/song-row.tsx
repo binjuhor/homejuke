@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { EllipsisVertical, Info, ListMusic, ListPlus, Pencil } from 'lucide-react';
+import { Download, EllipsisVertical, Info, ListMusic, ListPlus, Pencil } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { call } from '../../api/client';
 import type { Song } from '../../api/types';
@@ -13,6 +13,7 @@ import { formatTime } from '../../lib/format-time';
 import { navigate, pathTo } from '../../lib/router';
 import { songArtist, songTitle } from '../../lib/song-text';
 import { AddToPlaylist } from '../playlists/add-to-playlist';
+import { canDownload, download, DownloadButton } from './download';
 import { EditName, EditNameButton, useCanEditName } from './edit-name';
 import { DetailsLink, FavouriteButton, PlaylistButton } from './song-buttons';
 import { useNamedSong } from './use-named-song';
@@ -61,6 +62,7 @@ export function SongRow({ song: listed, action }: Props) {
           <IconButton icon={ListPlus} size={18} label={t.song.queue(title)} onClick={() => add.mutate(false)} />
           <PlaylistButton uri={song.uri} title={title} />
           <EditNameButton song={song} />
+          <DownloadButton uri={song.uri} title={title} />
           <DetailsLink uri={song.uri} title={title} className="hover:text-ink" />
         </div>
         <IconButton
@@ -81,6 +83,7 @@ export function SongRow({ song: listed, action }: Props) {
             { icon: ListPlus, label: t.collection.queue, run: () => add.mutate(false) },
             { icon: ListMusic, label: t.song.choosePlaylist, run: () => setOpen('playlist') },
             ...(canEditName ? [{ icon: Pencil, label: t.song.name.edit, run: () => setOpen('name') }] : []),
+            ...(canDownload(song.uri) ? [{ icon: Download, label: t.song.downloadThis, run: () => download(song.uri) }] : []),
             ...(isFile ? [{ icon: Info, label: t.songDetails.title, run: () => navigate(pathTo('song', song.uri)) }] : []),
           ]}
         />

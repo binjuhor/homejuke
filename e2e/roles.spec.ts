@@ -82,6 +82,17 @@ test.describe('someone without admin rights', () => {
     expect(await sendRaw(request, baseURL!, '/api/default', json, allowed)).toBe(200);
   });
 
+  test('can download songs, but no other files', async ({ request, playwright, baseURL }) => {
+    const get = async (uri: string) => (await request.get(`/download?uri=${encodeURIComponent(uri)}`)).status();
+    expect(await get('two.mp3')).toBe(200);
+    const others = ['two.txt', '../accounts/accounts.json', '/music/two.mp3', 'Folder & Co', '', 'http://server:8080/health'];
+    others.push('http://nct-proxy:5000/info?url=x', 'http://youtube-proxy:5000/stream?id=x/../info');
+    for (const uri of others) expect(await get(uri), uri).toBe(404);
+    const visitor = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+    expect((await visitor.get('/download?uri=two.mp3')).status()).toBe(401);
+    await visitor.dispose();
+  });
+
   test('sees no way to change the names of songs', async ({ page }) => {
     await page.goto('/app/#/song/two.mp3');
     await expect(page.getByRole('button', { name: 'Add Second Song to a playlist' })).toBeVisible();

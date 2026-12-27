@@ -9,9 +9,10 @@ use crate::{
     store::Kind,
     youtube,
 };
+use axum::body::{Body, to_bytes};
 use serde_json::{Map, Value, json};
 use std::time::Duration;
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 const MAX_NAME: usize = 500;
 /// As in the scripts that add songs by link.
@@ -19,9 +20,11 @@ const NCT_STREAM: &str = "http://nct-proxy:5000/stream?url=";
 /// How often and how many times to look whether MPD has read the changed file.
 const CHECK_EVERY: Duration = Duration::from_millis(100);
 const CHECKS: usize = 80;
+const HELPER_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_REPLY: usize = 64 * 1024;
 
 /// Whether this is a song from a link, and not a radio station.
-fn is_from_link(uri: &str) -> bool {
+pub fn is_from_link(uri: &str) -> bool {
     uri.starts_with(NCT_STREAM) || youtube::video(uri).is_some()
 }
 
@@ -46,6 +49,30 @@ pub fn show(app: &App, song: &mut Map<String, Value>) {
         Ok(_) => {}
         Err(error) => eprintln!("Cannot read the name of a song: {error}"),
     }
+}
+
+/// Title and artist of a song from a link: those that people gave it, or else the original ones.
+pub async fn of_link(app: &App, uri: &str) -> Option<(String, String)> {
+    let mut song = Map::from_iter([
+        ("uri".to_string(), json!(uri)),
+        ("Title".to_string(), json!("")),
+        ("Artist".to_string(), json!([])),
+    ]);
+    show(app, &mut song);
+    let title = song["Title"].as_str().unwrap_or_default();
+    if !title.is_empty() {
+        let artist = song["Artist"][0].as_str().unwrap_or_default();
+        return Some((title.to_string(), artist.to_string()));
+    }
+    let address = uri.replacen("/stream?", "/info?", 1).parse().ok()?;
+    let ask = async {
+        let reply = app.http.get(address).await.ok()?;
+        to_bytes(Body::new(reply.into_body()), MAX_REPLY).await.ok()
+    };
+    let reply = timeout(HELPER_TIMEOUT, ask).await.ok()??;
+    let info: Value = serde_json::from_slice(&reply).ok()?;
+    let text = |name: &str| info[name].as_str().unwrap_or_default().to_string();
+    Some((text("title"), text("artist")))
 }
 
 fn name<'a>(params: &'a Params<'_>, field: &str) -> Result<&'a str, Problem> {

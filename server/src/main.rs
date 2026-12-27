@@ -6,6 +6,7 @@ mod accounts;
 mod api;
 mod automatic;
 mod covers;
+mod download;
 mod files;
 mod filter;
 mod gate;
@@ -366,6 +367,7 @@ async fn main() {
         .route("/albumart", get(covers::cover))
         .route("/albumart-thumb", get(covers::small_cover))
         .route(covers::PLACEHOLDER, get(covers::placeholder))
+        .route("/download", get(download::download))
         .route("/proxy-covercache", get(pictures::remote))
         .route("/pics/{*path}", get(pictures::own))
         .route("/tagart", get(scripts::picture))
