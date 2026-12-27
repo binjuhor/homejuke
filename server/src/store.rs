@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::{path::Path, sync::Mutex};
 
 /// What an entry is. Names only have to differ within one kind.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
     Option,
     Preset,
@@ -14,6 +14,9 @@ pub enum Kind {
     Station,
     Variable,
     List,
+    Setting,
+    /// How to reach MPD.
+    Connection,
 }
 
 impl Kind {
@@ -25,6 +28,8 @@ impl Kind {
             Kind::Station => "station",
             Kind::Variable => "variable",
             Kind::List => "list",
+            Kind::Setting => "setting",
+            Kind::Connection => "connection",
         }
     }
 }
@@ -109,6 +114,38 @@ impl Store {
             )?;
         }
         for (name, content) in entries {
+            change.execute(
+                "INSERT OR REPLACE INTO entries (kind, name, content) VALUES (?1, ?2, ?3)",
+                params![kind.name(), name, content.to_string()],
+            )?;
+        }
+        change.commit()
+    }
+
+    /// Whether anything was ever saved.
+    pub fn is_used(&self) -> Result<bool> {
+        let connection = self.connection.lock().unwrap();
+        connection.query_row("SELECT EXISTS (SELECT 1 FROM entries)", [], |row| {
+            row.get(0)
+        })
+    }
+
+    /// Writes a complete copy into another folder.
+    pub fn copy_to(&self, folder: &Path) -> Result<()> {
+        let file = folder.join("homejuke.sqlite");
+        let connection = self.connection.lock().unwrap();
+        connection.execute("VACUUM INTO ?1", [file.to_string_lossy()])?;
+        Ok(())
+    }
+
+    /// Replaces everything of these kinds, or nothing.
+    pub fn replace_all(&self, kinds: &[Kind], entries: &[(Kind, String, Value)]) -> Result<()> {
+        let mut connection = self.connection.lock().unwrap();
+        let change = connection.transaction()?;
+        for kind in kinds {
+            change.execute("DELETE FROM entries WHERE kind = ?1", [kind.name()])?;
+        }
+        for (kind, name, content) in entries {
             change.execute(
                 "INSERT OR REPLACE INTO entries (kind, name, content) VALUES (?1, ?2, ?3)",
                 params![kind.name(), name, content.to_string()],

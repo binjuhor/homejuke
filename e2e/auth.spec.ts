@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { withoutMympd } from './api';
 import { account, leaver } from './log-in';
 
 test.describe('without a session', () => {
@@ -119,6 +120,7 @@ test('phones can load what they need to install the app', async ({ playwright, b
 });
 
 test('classic myMPD still works at its own address', async ({ page }) => {
+  test.skip(withoutMympd, 'There is no myMPD here');
   await page.goto('/?classic=1');
   await expect(page).toHaveTitle(/myMPD|Song/);
   await page.reload();

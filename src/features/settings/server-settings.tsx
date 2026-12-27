@@ -63,6 +63,25 @@ const withLists = (values: SettingValues): SettingValues =>
     ]),
   ) as SettingValues;
 
+interface GroupProps {
+  title: string;
+  fields: SettingField[];
+  values: SettingValues;
+  save: (changes: SettingValues) => Promise<unknown>;
+  hint?: string;
+}
+
+/** Without myMPD, the server has fewer settings. Those it doesn't know are left out. */
+function Group({ fields, values, hint, ...props }: GroupProps) {
+  const known = fields.filter(({ name }) => name in values);
+  if (known.length === 0) return null;
+  return (
+    <SettingsForm fields={known} values={values} {...props}>
+      {hint && <p className="mb-4 text-sm text-muted">{hint}</p>}
+    </SettingsForm>
+  );
+}
+
 /** Settings that affect everyone. */
 export function ServerSettings({ values: loaded }: { values: SettingValues }) {
   const values = withLists(loaded);
@@ -70,7 +89,7 @@ export function ServerSettings({ values: loaded }: { values: SettingValues }) {
   const saveConnection = (changes: SettingValues) => call('CONNECTION_SAVE', changes);
   return (
     <>
-      <SettingsForm
+      <Group
         title={text.volume}
         fields={VOLUME}
         values={values}
@@ -81,17 +100,11 @@ export function ServerSettings({ values: loaded }: { values: SettingValues }) {
           await saveSettings(changes);
         }}
       />
-      <SettingsForm title={text.library} fields={LIBRARY} values={values} save={saveSettings} />
-      <SettingsForm title={text.lyrics} fields={LYRICS} values={values} save={saveSettings}>
-        <p className="mb-4 text-sm text-muted">{text.lyricsHint}</p>
-      </SettingsForm>
-      <SettingsForm title={text.smart} fields={SMART} values={values} save={saveSettings} />
-      <SettingsForm title={text.connection} fields={CONNECTION} values={values} save={saveConnection}>
-        <p className="mb-4 text-sm text-muted">{text.connectionHint}</p>
-      </SettingsForm>
-      <SettingsForm title={text.stickers} fields={STICKERS} values={values} save={saveConnection}>
-        <p className="mb-4 text-sm text-muted">{text.stickersHint}</p>
-      </SettingsForm>
+      <Group title={text.library} fields={LIBRARY} values={values} save={saveSettings} />
+      <Group title={text.lyrics} fields={LYRICS} values={values} save={saveSettings} hint={text.lyricsHint} />
+      <Group title={text.smart} fields={SMART} values={values} save={saveSettings} />
+      <Group title={text.connection} fields={CONNECTION} values={values} save={saveConnection} hint={text.connectionHint} />
+      <Group title={text.stickers} fields={STICKERS} values={values} save={saveConnection} hint={text.stickersHint} />
     </>
   );
 }

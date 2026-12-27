@@ -98,7 +98,8 @@ export interface Stats {
   uptime: number;
   dbUpdated: number;
   dbPlaytime: number;
-  mympdVersion: string;
+  /** Missing or empty if there is no myMPD. */
+  mympdVersion?: string;
   mpdProtocolVersion: string;
 }
 

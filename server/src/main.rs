@@ -1,5 +1,5 @@
-//! The HomeJuke server. It stands between the login gateway and myMPD, answers what it can
-//! itself, and passes on the rest. It has no login of its own, so it must never be reachable
+//! The HomeJuke server. It stands behind the login gateway and controls MPD. If there is a myMPD, it
+//! passes on what it can't answer itself. It has no login of its own, so it must never be reachable
 //! from outside.
 
 mod api;
@@ -7,15 +7,19 @@ mod automatic;
 mod covers;
 mod files;
 mod filter;
+mod history;
 mod home;
+mod import;
 mod library;
 mod live;
 mod mpd;
+mod pictures;
 mod player;
 mod playlists;
 mod radio;
 mod runner;
 mod scripts;
+mod settings;
 mod smart;
 mod song;
 mod store;
@@ -37,12 +41,14 @@ use hyper_util::{
     rt::TokioExecutor,
 };
 use library::Library;
+use mpd::SharedAddress;
 use player::Player;
 use scripts::Scripts;
 use serde_json::Value;
 use std::{env, error::Error, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
     net::TcpListener,
+    sync::watch,
     time::{sleep, timeout},
 };
 
@@ -65,9 +71,18 @@ pub struct App {
     automatic: Option<Arc<Automatic>>,
     /// Scripts, timers, triggers and the home page. Without an address to run scripts, these stay with myMPD.
     scripts: Option<Arc<Scripts>>,
-    /// Host and port.
-    mympd: String,
+    /// Where MPD is.
+    address: SharedAddress,
+    /// Host and port. None if this server does everything itself.
+    mympd: Option<String>,
     http: Client<HttpConnector, Body>,
+}
+
+impl App {
+    /// The data of this server if there is no myMPD.
+    fn standalone(&self) -> Option<&Arc<Automatic>> {
+        self.automatic.as_ref().filter(|_| self.mympd.is_none())
+    }
 }
 
 fn setting(name: &str, default: &str) -> String {
@@ -80,7 +95,10 @@ fn setting(name: &str, default: &str) -> String {
 /// Passes a request on without changing it.
 async fn forward(State(app): State<App>, mut request: Request) -> Response {
     let path = request.uri().path_and_query().map_or("/", |it| it.as_str());
-    let Ok(uri) = format!("http://{}{path}", app.mympd).parse::<Uri>() else {
+    let Some(mympd) = &app.mympd else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(uri) = format!("http://{mympd}{path}").parse::<Uri>() else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     // Without the query, which could be private.
@@ -105,7 +123,8 @@ async fn forward(State(app): State<App>, mut request: Request) -> Response {
 
 /// Calls a method of myMPD for the server itself.
 async fn ask_mympd(app: &App, call: &Value) -> Result<Value, Box<dyn Error + Send + Sync>> {
-    let request = Request::post(format!("http://{}/api/default", app.mympd))
+    let mympd = app.mympd.as_ref().ok_or("there is no myMPD")?;
+    let request = Request::post(format!("http://{mympd}/api/default"))
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(call.to_string()))?;
     let reply = timeout(ASK_TIMEOUT, app.http.request(request)).await??;
@@ -190,7 +209,23 @@ async fn main() {
         let server = setting("SERVER_ADDRESS", "homejuke-server:8080");
         return listen(&address, runner::router(format!("http://{server}/"))).await;
     }
-    let mympd = setting("MYMPD_ADDRESS", "mympd:8080");
+    if env::args().nth(1).as_deref() == Some("import") {
+        let (Some(from), to) = (env::args().nth(2), setting("DATA_FOLDER", "")) else {
+            eprintln!("Usage: homejuke-server import <data folder of myMPD> [--replace]");
+            std::process::exit(2);
+        };
+        let replace = env::args().nth(3).as_deref() == Some("--replace");
+        let result = match to.is_empty() {
+            true => Err("DATA_FOLDER is not set.".to_string()),
+            false => import::run(from.as_ref(), to.as_ref(), replace),
+        };
+        if let Err(reason) = result {
+            eprintln!("The import stopped. {reason}");
+            std::process::exit(1);
+        }
+        return;
+    }
+    let mympd = Some(setting("MYMPD_ADDRESS", "mympd:8080")).filter(|it| it != "none");
     let mpd = setting("MPD_ADDRESS", "mpd:6600");
 
     let folder = |name| {
@@ -222,9 +257,17 @@ async fn main() {
         }
     });
 
-    let library = Arc::new(Library::new(mpd.clone()));
-    let covers = Arc::new(mpd::Client::new(mpd.clone()));
-    let player = Player::new(mpd);
+    if mympd.is_none() && scripts.is_none() {
+        eprintln!("Without myMPD, DATA_FOLDER and SCRIPTS_ADDRESS are needed.");
+        std::process::exit(1);
+    }
+
+    // While myMPD is there, it decides which player this is.
+    let own = automatic.as_deref().filter(|_| mympd.is_none());
+    let mpd_address = Arc::new(watch::Sender::new(settings::address(own, &mpd)));
+    let library = Arc::new(Library::new(mpd_address.clone()));
+    let covers = Arc::new(mpd::Client::new(mpd_address.clone()));
+    let player = Player::new(mpd_address.clone(), mympd.is_none());
     tokio::spawn(player.clone().watch());
 
     let http = Client::builder(TokioExecutor::new())
@@ -238,17 +281,19 @@ async fn main() {
         music,
         automatic,
         scripts,
+        address: mpd_address,
         mympd,
         http,
     };
-    match &app.automatic {
-        Some(automatic) => {
+    match (&app.automatic, &app.mympd) {
+        (Some(automatic), _) => {
             tokio::spawn(automatic::follow(app.clone(), automatic.clone()));
             tokio::spawn(smart::keep_filled(app.clone(), automatic.clone()));
         }
-        None => {
-            tokio::spawn(live::follow_jukebox(app.clone()));
+        (None, Some(mympd)) => {
+            tokio::spawn(live::follow_jukebox(app.clone(), mympd.clone()));
         }
+        (None, None) => {}
     }
     if let Some(scripts) = &app.scripts {
         tokio::spawn(triggers::follow(app.clone()));
@@ -260,6 +305,9 @@ async fn main() {
         .route("/ws/default", get(live::connect))
         .route("/albumart", get(covers::cover))
         .route("/albumart-thumb", get(covers::small_cover))
+        .route(covers::PLACEHOLDER, get(covers::placeholder))
+        .route("/proxy-covercache", get(pictures::remote))
+        .route("/pics/{*path}", get(pictures::own))
         .route("/tagart", get(scripts::picture))
         .route("/playlistart", get(scripts::picture))
         .route("/folderart", get(scripts::picture))

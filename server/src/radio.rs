@@ -182,6 +182,13 @@ pub fn station(store: &Store, directory: &Directory, uri: &str) -> Option<Value>
     favourite.or_else(|| directory.stations().get(uri).cloned())
 }
 
+pub fn has_picture(store: &Store, directory: &Directory, address: &str) -> bool {
+    let shows = |station: &Value| station["Image"] == address;
+    let favourites = store.all(Kind::Station).unwrap_or_default();
+    !address.is_empty()
+        && (favourites.iter().any(|(_, it)| shows(it)) || directory.stations().values().any(shows))
+}
+
 /// A station as tags, for filters.
 fn tags(station: &Value) -> Pairs {
     let mut tags = Pairs::new();

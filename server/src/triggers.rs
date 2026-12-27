@@ -4,6 +4,7 @@ use crate::{
     App, api,
     api::{Outcome, Params, Problem, Reply},
     covers::KEEP,
+    history,
     mpd::{self, Command, Pairs},
     scripts::{self, Run},
 };
@@ -12,13 +13,13 @@ use axum::{
     response::Response,
 };
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::{
     sync::broadcast::error::RecvError,
     time::{Instant, sleep, sleep_until},
 };
 
-const LIST: &str = "triggers";
+pub const LIST: &str = "triggers";
 const SCROBBLE: i64 = -1;
 const START: i64 = -2;
 pub const STOP: i64 = -3;
@@ -265,6 +266,7 @@ pub async fn rate(app: &App, method: &str, params: &Params<'_>) -> Outcome {
 #[derive(Default)]
 struct Listening {
     song_id: Option<i64>,
+    uri: String,
     heard: Duration,
     /// None while it doesn't play.
     since: Option<Instant>,
@@ -289,24 +291,26 @@ impl Listening {
         Some(since + self.enough.saturating_sub(self.heard))
     }
 
-    fn notice(&mut self, status: &Pairs, now: Instant) -> Vec<Heard> {
+    /// Takes the state of the player and the current song. Returns what happened, and to which song.
+    fn notice(&mut self, status: &Pairs, song: &Pairs, now: Instant) -> Vec<(Heard, String)> {
         let mut news = Vec::new();
         self.heard = self.heard(now);
         if self.song_id.is_some() && !self.counted && self.heard >= self.enough {
             self.counted = true;
-            news.push(Heard::Enough);
+            news.push((Heard::Enough, self.uri.clone()));
         }
         let playing = mpd::get(status, "state") == Some("play");
         let song_id = mpd::number(status, "songid");
         if song_id != self.song_id {
             // Going on to another song is a skip, stopping is not.
             if self.song_id.is_some() && song_id.is_some() && !self.counted {
-                news.push(Heard::Skipped);
+                news.push((Heard::Skipped, self.uri.clone()));
             }
             let length = mpd::get(status, "duration").and_then(|length| length.parse().ok());
             let length = Duration::try_from_secs_f64(length.unwrap_or(0.0)).unwrap_or_default();
             *self = Listening {
                 song_id,
+                uri: mpd::get(song, "file").unwrap_or_default().to_string(),
                 // Streams have no end, so only the time counts.
                 enough: match length.is_zero() {
                     true => LONG_ENOUGH,
@@ -347,14 +351,25 @@ pub async fn follow(app: App) {
             },
             () = wait => {}
         }
-        let Ok(status) = app.player.status().await else {
+        // Both at once, so that they belong together.
+        let commands = [Command::new("status"), Command::new("currentsong")];
+        let replies = app.player.mpd.run(&commands).await;
+        let Ok([status, song]) = replies.as_deref() else {
             sleep(RETRY).await;
             continue;
         };
-        for news in listening.notice(&status, Instant::now()) {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = now.map_or(0, |time| time.as_secs() as i64);
+        for (news, uri) in listening.notice(status, song, Instant::now()) {
             let event = match news {
-                Heard::Enough => SCROBBLE,
-                Heard::Skipped => SKIPPED,
+                Heard::Enough => {
+                    history::played(&app, &uri, now).await;
+                    SCROBBLE
+                }
+                Heard::Skipped => {
+                    history::skipped(&app, &uri, now).await;
+                    SKIPPED
+                }
             };
             fire(&app, event, &Value::Null);
         }
@@ -402,23 +417,40 @@ mod tests {
         let start = Instant::now();
         let at = |seconds| start + Duration::from_secs(seconds);
         let mut listening = Listening::default();
-        assert_eq!(listening.notice(&status("play", "1", "60.0"), at(0)), []);
+        let notice = |listening: &mut Listening, status: Pairs, time| {
+            let id = mpd::get(&status, "songid").unwrap_or_default();
+            let song = vec![("file".to_string(), format!("{id}.mp3"))];
+            listening.notice(&status, &song, time)
+        };
+        assert_eq!(
+            notice(&mut listening, status("play", "1", "60.0"), at(0)),
+            []
+        );
         assert_eq!(listening.due(), Some(at(30)));
         // A break doesn't count.
-        assert_eq!(listening.notice(&status("pause", "1", "60.0"), at(10)), []);
+        assert_eq!(
+            notice(&mut listening, status("pause", "1", "60.0"), at(10)),
+            []
+        );
         assert_eq!(listening.due(), None);
-        assert_eq!(listening.notice(&status("play", "1", "60.0"), at(100)), []);
+        assert_eq!(
+            notice(&mut listening, status("play", "1", "60.0"), at(100)),
+            []
+        );
         assert_eq!(listening.due(), Some(at(120)));
-        let news = listening.notice(&status("play", "1", "60.0"), at(120));
-        assert_eq!(news, [Heard::Enough]);
+        let news = notice(&mut listening, status("play", "1", "60.0"), at(120));
+        assert_eq!(news, [(Heard::Enough, "1.mp3".into())]);
         // Only once, and not a skip any more.
-        assert_eq!(listening.notice(&status("play", "2", "60.0"), at(125)), []);
-        let news = listening.notice(&status("play", "3", "3.0"), at(130));
-        assert_eq!(news, [Heard::Skipped]);
+        assert_eq!(
+            notice(&mut listening, status("play", "2", "60.0"), at(125)),
+            []
+        );
+        let news = notice(&mut listening, status("play", "3", "3.0"), at(130));
+        assert_eq!(news, [(Heard::Skipped, "2.mp3".into())]);
         // Too short for the timer to notice in time.
-        let news = listening.notice(&status("play", "4", "900.0"), at(133));
-        assert_eq!(news, [Heard::Enough]);
+        let news = notice(&mut listening, status("play", "4", "900.0"), at(133));
+        assert_eq!(news, [(Heard::Enough, "3.mp3".into())]);
         assert_eq!(listening.due(), Some(at(133 + 240)));
-        assert_eq!(listening.notice(&status("stop", "", ""), at(140)), []);
+        assert_eq!(notice(&mut listening, status("stop", "", ""), at(140)), []);
     }
 }

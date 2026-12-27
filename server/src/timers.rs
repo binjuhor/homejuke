@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 use tokio::time::sleep;
 
-const LIST: &str = "timers";
+pub const LIST: &str = "timers";
 /// Lower numbers belonged to myMPD itself.
 const FIRST_ID: i64 = 101;
 const DAY: i64 = 86_400;

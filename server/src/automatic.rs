@@ -13,7 +13,7 @@ use crate::{
 use serde_json::{Map, Value, json};
 use std::{
     collections::HashSet,
-    path::Path,
+    path::{Path, PathBuf},
     sync::Arc,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -60,6 +60,7 @@ struct Planned {
 }
 
 pub struct Automatic {
+    pub folder: PathBuf,
     pub store: Store,
     pub directory: Arc<Directory>,
     /// Held while smart playlists are filled.
@@ -67,7 +68,7 @@ pub struct Automatic {
     plan: Mutex<Vec<Planned>>,
 }
 
-fn defaults() -> Map<String, Value> {
+pub fn defaults() -> Map<String, Value> {
     let options = json!({
         "autoPlay": false, "jukeboxMode": "off", "jukeboxPlaylist": "Database", "jukeboxQueueLength": 1,
         "jukeboxUniqTag": "Artist", "jukeboxLastPlayed": 24, "jukeboxIgnoreHated": false,
@@ -137,6 +138,7 @@ fn wanted(include: &str, exclude: &str) -> String {
 impl Automatic {
     pub fn open(folder: &Path) -> Result<Self, rusqlite::Error> {
         Ok(Automatic {
+            folder: folder.to_path_buf(),
             store: Store::open(folder)?,
             directory: Arc::new(Directory::new(folder)),
             filling: Mutex::default(),
@@ -161,6 +163,11 @@ impl Automatic {
     /// What is known about the radio station with this stream.
     pub fn station(&self, uri: &str) -> Option<Value> {
         radio::station(&self.store, &self.directory, uri)
+    }
+
+    /// Whether a station has this picture.
+    pub fn has_picture(&self, address: &str) -> bool {
+        radio::has_picture(&self.store, &self.directory, address)
     }
 
     pub fn presets(&self) -> Result<Vec<String>, Problem> {
@@ -588,6 +595,7 @@ pub async fn jukebox(app: &App, method: &str, params: &Params<'_>) -> Outcome {
 #[cfg(test)]
 pub fn in_memory() -> Automatic {
     Automatic {
+        folder: PathBuf::from("/nowhere"),
         store: crate::store::in_memory(),
         directory: Arc::new(Directory::new(Path::new("/nowhere"))),
         filling: Mutex::default(),

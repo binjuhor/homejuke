@@ -21,6 +21,7 @@ jiff = { version = "1.1.1", features = ["tzdb-bundle-always"] }
 lofty = "0.26.0"
 md-5 = "0.11.0"
 mlua = { version = "0.12.3", features = ["lua54", "vendored"] }
+rmp-serde = "1.3"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde_json = { version = "1.0.157", features = ["preserve_order"] }

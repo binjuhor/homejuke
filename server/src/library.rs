@@ -5,7 +5,9 @@ use crate::{
     api::{OK, Outcome, Params, Problem, Reply},
     ask_mympd, files,
     filter::{Filter, quote},
-    mpd::{self, Client, Command, Error, Pairs},
+    history,
+    mpd::{self, Client, Command, Error, Pairs, SharedAddress},
+    settings::Settings,
     song, triggers,
 };
 use axum::body::to_bytes;
@@ -19,9 +21,9 @@ use tokio::sync::Mutex;
 
 /// Songs to read at once for the list of albums.
 const PART: usize = 1000;
-/// Tags that describe an album. All others belong to single songs.
 /// Of a reply from a script.
 const MAX_LYRICS: usize = 1024 * 1024;
+/// Tags that describe an album. All others belong to single songs.
 const ALBUM_TAGS: [&str; 9] = [
     "Album",
     "AlbumArtist",
@@ -175,7 +177,7 @@ pub struct Library {
 }
 
 impl Library {
-    pub fn new(address: String) -> Self {
+    pub fn new(address: SharedAddress) -> Self {
         Library {
             mpd: Client::new(address),
             albums: Mutex::default(),
@@ -193,6 +195,11 @@ impl Library {
             albums.version = version;
         }
         Ok(albums.list.clone())
+    }
+
+    /// Reads the albums again when somebody next asks for them.
+    async fn forget_albums(&self) {
+        self.albums.lock().await.version = None;
     }
 
     async fn read_albums(&self) -> Result<Vec<Album>, Error> {
@@ -324,6 +331,11 @@ pub async fn run(app: &App, method: &str, params: &Params<'_>) -> Outcome {
         "SONG_COMMENTS" => comments(app, params).await,
         "LYRICS_GET" => lyrics(app, params).await,
         "STATS" => stats(app).await,
+        "LAST_PLAYED_LIST" => history::list(app, params).await,
+        "CACHES_CREATE" if app.standalone().is_some() => {
+            app.library.forget_albums().await;
+            Ok(Reply::Done("database", "ok"))
+        }
         _ => Ok(Reply::AskMympd),
     }
 }
@@ -565,16 +577,19 @@ fn library_uri<'a>(params: &'a Params<'_>) -> Result<&'a str, Problem> {
 async fn details(app: &App, params: &Params<'_>) -> Outcome {
     let uri = library_uri(params)?;
     // Only myMPD may know if there is a booklet.
-    let Some(music) = &app.music else {
+    if app.music.is_none() && app.standalone().is_none() {
         return Ok(Reply::AskMympd);
-    };
+    }
     let library = &app.library;
     let reply = library.mpd.one(Command::new("lsinfo").arg(uri)).await?;
     let songs = mpd::split(&reply, "file");
     let song = songs.iter().find(|song| song::uri(song) == uri);
     let song = song.ok_or_else(|| Problem::new("mpd", "No such song"))?;
     let stickers = library.stickers("song", uri).await?;
-    let booklet = files::booklet(music, uri).unwrap_or_default();
+    let name = Settings::of(app).names().booklet;
+    let music = app.music.as_ref();
+    let booklet = music.and_then(|music| files::booklet(music, uri, &name));
+    let booklet = booklet.unwrap_or_default();
     Ok(Reply::Data(song::details(
         song,
         stickers.as_ref(),
@@ -598,11 +613,15 @@ async fn comments(app: &App, params: &Params<'_>) -> Outcome {
 
 async fn lyrics(app: &App, params: &Params<'_>) -> Outcome {
     let uri = library_uri(params)?.to_string();
-    let Some(music) = app.music.clone() else {
-        return Ok(Reply::AskMympd);
+    let found = match app.music.clone() {
+        Some(music) => {
+            let names = Settings::of(app).names();
+            let read = move || files::lyrics(&music, &uri, &names);
+            tokio::task::spawn_blocking(read).await.unwrap_or_default()
+        }
+        None if app.standalone().is_none() => return Ok(Reply::AskMympd),
+        None => Vec::new(),
     };
-    let found = tokio::task::spawn_blocking(move || files::lyrics(&music, &uri)).await;
-    let found = found.unwrap_or_default();
     if found.is_empty() {
         let uri = json!({ "uri": params.text("uri")? });
         if let Some(reply) = triggers::reply(app, triggers::LYRICS, uri).await {
@@ -613,6 +632,9 @@ async fn lyrics(app: &App, params: &Params<'_>) -> Outcome {
                 Value::Object(lyrics) => Ok(Reply::Data(Value::Object(lyrics.clone()))),
                 _ => Err(Problem::new("lyrics", "No lyrics found")),
             };
+        }
+        if app.standalone().is_some() {
+            return Ok(Reply::Done("lyrics", "No lyrics found"));
         }
         // myMPD may have a script that looks for lyrics elsewhere.
         return Ok(Reply::AskMympd);
@@ -637,6 +659,9 @@ async fn stats(app: &App) -> Outcome {
         "dbPlaytime": number("db_playtime"),
         "mpdProtocolVersion": app.library.mpd.version().await?,
     });
+    if app.standalone().is_some() {
+        return Ok(Reply::Data(result));
+    }
     // The pages also show these for as long as myMPD is there.
     let call = json!({ "jsonrpc": "2.0", "id": 0, "method": "MYMPD_API_STATS", "params": {} });
     let theirs = ask_mympd(app, &call).await.unwrap_or_default();

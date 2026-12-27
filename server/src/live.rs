@@ -1,4 +1,4 @@
-//! Live updates. Those about the player and the queue come from here, all others from myMPD.
+//! Live updates. Those about the player and the queue come from here, all others from myMPD if it is there.
 
 use crate::{App, ask_mympd, scripts};
 use axum::{
@@ -64,16 +64,28 @@ async fn next_message(
     pending().await
 }
 
+/// The next item, or none ever if there is no source.
+async fn next_of<S: futures_util::Stream + Unpin>(source: &mut Option<S>) -> Option<S::Item> {
+    match source {
+        Some(source) => source.next().await,
+        None => pending().await,
+    }
+}
+
 /// Joins both sources for one browser tab. Ends when either side does, and the app then connects again.
 async fn relay(app: App, socket: WebSocket) {
     let mut ours = app.player.subscribe();
     let mut messages = app.scripts.as_ref().map(|scripts| scripts.subscribe());
     let mut client = None;
-    let address = format!("ws://{}/ws/default", app.mympd);
-    let Ok(Ok((mympd, _))) = timeout(CONNECT_TIMEOUT, connect_async(address)).await else {
-        return;
-    };
-    let (mut to_mympd, mut from_mympd) = mympd.split();
+    let mut mympd = None;
+    if let Some(address) = &app.mympd {
+        let address = format!("ws://{address}/ws/default");
+        let Ok(Ok((socket, _))) = timeout(CONNECT_TIMEOUT, connect_async(address)).await else {
+            return;
+        };
+        mympd = Some(socket.split());
+    }
+    let (mut to_mympd, mut from_mympd) = mympd.unzip();
     let (mut to_browser, mut from_browser) = socket.split();
     loop {
         let text = tokio::select! {
@@ -92,7 +104,7 @@ async fn relay(app: App, socket: WebSocket) {
                 (Some(only), _) if Some(only) != client => continue,
                 (_, text) => text,
             },
-            message = from_mympd.next() => match message {
+            message = next_of(&mut from_mympd) => match message {
                 Some(Ok(tungstenite::Message::Text(text))) => {
                     let event = serde_json::from_str(&text).unwrap_or(Value::Null);
                     let from_here = app.automatic.is_some() && OURS_WITH_JUKEBOX.contains(&method(&event));
@@ -111,6 +123,14 @@ async fn relay(app: App, socket: WebSocket) {
                         if let Some(id) = text.strip_prefix("id:") {
                             client = id.parse().ok();
                         }
+                        let Some(to_mympd) = &mut to_mympd else {
+                            // The app takes silence for a broken connection.
+                            let reply = if text.as_str() == "ping" { "pong" } else { "ok" };
+                            if to_browser.send(Message::text(reply)).await.is_err() {
+                                return;
+                            }
+                            continue;
+                        };
                         let text = tungstenite::Message::text(text.as_str());
                         if to_mympd.send(text).await.is_err() {
                             return;
@@ -129,9 +149,9 @@ async fn relay(app: App, socket: WebSocket) {
 }
 
 /// Listens to myMPD for as long as the server runs, for what only the jukebox knows.
-pub async fn follow_jukebox(app: App) {
+pub async fn follow_jukebox(app: App, mympd: String) {
     loop {
-        let address = format!("ws://{}/ws/default", app.mympd);
+        let address = format!("ws://{mympd}/ws/default");
         if let Ok((mut socket, _)) = connect_async(address).await {
             check_jukebox(&app).await;
             let mut ping = interval(PING);

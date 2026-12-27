@@ -1,7 +1,7 @@
 //! What MPD is doing right now, and the live updates about it.
 
 use crate::{
-    mpd::{self, Client, Command, Connection, Error, Pairs},
+    mpd::{self, Client, Command, Connection, Error, Pairs, SharedAddress},
     song, triggers,
 };
 use serde_json::{Value, json};
@@ -46,6 +46,8 @@ pub struct Player {
     news: broadcast::Sender<i64>,
     /// Wakes up the jukebox.
     pub changed: Notify,
+    /// Whether there is no myMPD that announces everything else.
+    alone: bool,
 }
 
 fn now() -> i64 {
@@ -79,13 +81,14 @@ fn describe(status: &Pairs, memory: &Memory) -> Value {
 }
 
 impl Player {
-    pub fn new(address: String) -> Arc<Self> {
+    pub fn new(address: SharedAddress, alone: bool) -> Arc<Self> {
         Arc::new(Player {
             mpd: Client::new(address),
             memory: Mutex::default(),
             events: broadcast::channel(64).0,
             news: broadcast::channel(64).0,
             changed: Notify::new(),
+            alone,
         })
     }
 
@@ -101,6 +104,13 @@ impl Player {
         let event = json!({ "jsonrpc": "2.0", "method": method, "params": params });
         // Fails only when nobody is listening.
         let _ = self.events.send(event.to_string());
+    }
+
+    /// For what myMPD would announce otherwise.
+    fn announce_if_alone(&self, method: &str) {
+        if self.alone {
+            self.announce(method, json!({}));
+        }
     }
 
     pub async fn status(&self) -> Result<Pairs, Error> {
@@ -149,17 +159,25 @@ impl Player {
     }
 
     async fn watch_once(&self, reported: &mut bool) -> Result<(), Error> {
-        let mut connection = Connection::open(&self.mpd.address).await?;
+        let mut address = self.mpd.address.subscribe();
+        let current = address.borrow_and_update().clone();
+        let place = current.place.clone();
+        let mut connection = Connection::open(current).await?;
         // Changes since the last connection were missed.
         self.announce_state("update_state").await?;
-        eprintln!("Connected to MPD at {}", self.mpd.address);
+        self.announce_if_alone("mpd_connected");
+        eprintln!("Connected to MPD at {place}");
         *reported = false;
         let _ = self.news.send(triggers::CONNECTED);
         loop {
             // MPD remembers what changes while nobody waits, so nothing gets lost in between.
-            let changes = connection.idle(WATCHED).await;
+            let changes = tokio::select! {
+                changes = connection.idle(WATCHED) => changes,
+                _ = address.changed() => Err(Error::Offline("the address has changed".into())),
+            };
             if changes.is_err() {
                 let _ = self.news.send(triggers::DISCONNECTED);
+                self.announce_if_alone("mpd_disconnected");
             }
             for subsystem in changes? {
                 if let Some(event) = triggers::event_of(&subsystem) {
@@ -177,6 +195,17 @@ impl Player {
                     }
                     "options" => self.announce("update_options", json!({})),
                     "output" => self.announce("update_outputs", json!({})),
+                    "stored_playlist" => self.announce_if_alone("update_stored_playlist"),
+                    "database" => self.announce_if_alone("update_database"),
+                    "update" => {
+                        let busy = mpd::number(&self.status().await?, "updating_db").is_some();
+                        let event = if busy {
+                            "update_started"
+                        } else {
+                            "update_finished"
+                        };
+                        self.announce_if_alone(event);
+                    }
                     _ => {}
                 }
             }

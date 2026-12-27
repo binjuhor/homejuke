@@ -1,10 +1,12 @@
-//! The JSON-RPC methods this server answers itself. All others still go to myMPD.
+//! The JSON-RPC methods this server answers itself. All others go to myMPD, if it is there.
 
 use crate::{
     App, ask_mympd, automatic, home, library,
     mpd::{self, Command, Error, Pairs},
     player::Player,
-    playlists, radio, scripts, smart, song, timers, triggers,
+    playlists, radio, scripts,
+    settings::{self, Settings},
+    smart, song, timers, triggers,
 };
 use serde_json::{Map, Value, json};
 
@@ -221,6 +223,14 @@ pub async fn answer(app: &App, call: &Value) -> Option<Value> {
         })
     };
     let (key, content) = match outcome {
+        // Only classic myMPD uses the rest.
+        Ok(Reply::AskMympd) if app.standalone().is_some() => (
+            "error",
+            json!({
+                "method": "GENERAL_API_UNKNOWN", "facility": "general", "severity": "error",
+                "message": "Invalid API request", "data": {},
+            }),
+        ),
         Ok(Reply::AskMympd) => return None,
         Ok(Reply::Data(Value::Object(data))) => {
             let mut content = json!({ "method": full_name });
@@ -274,7 +284,10 @@ async fn run(app: &App, method: &str, params: &Params<'_>) -> Outcome {
         return triggers::rate(app, method, params).await;
     }
     if method == "SETTINGS_GET" {
-        return settings(app).await;
+        return all_settings(app).await;
+    }
+    if ["SETTINGS_SET", "CONNECTION_SAVE"].contains(&method) {
+        return settings::change(app, method, params).await;
     }
     if !method.starts_with("PLAYER_") && !method.starts_with("QUEUE_") {
         return library::run(app, method, params).await;
@@ -304,7 +317,15 @@ async fn run(app: &App, method: &str, params: &Params<'_>) -> Outcome {
         }
         "PLAYER_VOLUME_SET" => {
             let volume = params.number("volume", 0, 100)?;
+            check_volume(app, volume)?;
             mpd.one(simple("setvol").arg(volume)).await?
+        }
+        "PLAYER_VOLUME_CHANGE" if app.standalone().is_some() => {
+            let change = params.number("volume", -100, 100)?;
+            let volume = mpd::number(&player.status().await?, "volume");
+            let volume = volume.ok_or_else(|| Problem::new("player", "Invalid volume level"))?;
+            check_volume(app, volume + change)?;
+            mpd.one(simple("setvol").arg(volume + change)).await?
         }
         "PLAYER_OPTIONS_SET" => return set_options(app, params).await,
         "PLAYER_OUTPUT_LIST" => return outputs(player).await,
@@ -328,6 +349,14 @@ async fn run(app: &App, method: &str, params: &Params<'_>) -> Outcome {
         _ => return queue_method(app, method, params).await,
     };
     Ok(OK)
+}
+
+/// Refuses a volume outside the limits of the settings.
+fn check_volume(app: &App, volume: i64) -> Result<(), Problem> {
+    match Settings::of(app).allows_volume(volume) {
+        true => Ok(()),
+        false => Err(Problem::new("player", "Invalid volume level")),
+    }
 }
 
 async fn queue_method(app: &App, method: &str, params: &Params<'_>) -> Outcome {
@@ -691,15 +720,19 @@ async fn set_options(app: &App, params: &Params<'_>) -> Outcome {
     Ok(OK)
 }
 
-/// myMPD's settings, with the options that this server keeps.
-async fn settings(app: &App) -> Outcome {
+/// All settings, with the options that this server keeps.
+async fn all_settings(app: &App) -> Outcome {
     let Some(automatic) = &app.automatic else {
         return Ok(Reply::AskMympd);
     };
-    let call =
-        json!({ "jsonrpc": "2.0", "id": 0, "method": "MYMPD_API_SETTINGS_GET", "params": {} });
-    let reply = ask_mympd(app, &call).await;
-    let mut settings = reply.map_or(Value::Null, |mut reply| reply["result"].take());
+    let mut settings = match app.standalone() {
+        Some(_) => settings::describe(app).await,
+        None => {
+            let call = json!({ "jsonrpc": "2.0", "id": 0, "method": "MYMPD_API_SETTINGS_GET", "params": {} });
+            let reply = ask_mympd(app, &call).await;
+            reply.map_or(Value::Null, |mut reply| reply["result"].take())
+        }
+    };
     let Some(partition) = settings["partition"].as_object_mut() else {
         return Err(Problem::new("general", "Could not read the settings"));
     };
@@ -708,6 +741,7 @@ async fn settings(app: &App) -> Outcome {
     if app.scripts.is_some() {
         settings["triggerEvents"] = triggers::events();
         settings["scriptsImportUri"] = json!(scripts::COLLECTION);
+        settings["scriptsUri"] = json!(scripts::COLLECTION_PAGE);
         settings["features"]["featScripting"] = json!(true);
     }
     Ok(Reply::Data(settings))
