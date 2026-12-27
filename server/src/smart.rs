@@ -11,6 +11,7 @@ use crate::{
     playlists::check_name,
     song,
     store::Kind,
+    triggers,
 };
 use serde_json::{Value, json};
 use std::{collections::HashSet, sync::Arc, time::Duration};
@@ -309,6 +310,7 @@ pub async fn run(app: &App, method: &str, params: &Params<'_>) -> Outcome {
         }
         "SMARTPLS_UPDATE_ALL" => {
             let (app, automatic) = (app.clone(), automatic.clone());
+            triggers::fire(&app, triggers::SMART_PLAYLISTS, &Value::Null);
             tokio::spawn(async move { fill_all(&app, &automatic).await });
             return Ok(Reply::Done("playlist", "Smart playlists update started"));
         }

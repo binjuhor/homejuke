@@ -6,8 +6,9 @@ use crate::{
     ask_mympd, files,
     filter::{Filter, quote},
     mpd::{self, Client, Command, Error, Pairs},
-    song,
+    song, triggers,
 };
+use axum::body::to_bytes;
 use serde_json::{Map, Value, json};
 use std::{
     cmp::Ordering,
@@ -19,6 +20,8 @@ use tokio::sync::Mutex;
 /// Songs to read at once for the list of albums.
 const PART: usize = 1000;
 /// Tags that describe an album. All others belong to single songs.
+/// Of a reply from a script.
+const MAX_LYRICS: usize = 1024 * 1024;
 const ALBUM_TAGS: [&str; 9] = [
     "Album",
     "AlbumArtist",
@@ -600,8 +603,18 @@ async fn lyrics(app: &App, params: &Params<'_>) -> Outcome {
     };
     let found = tokio::task::spawn_blocking(move || files::lyrics(&music, &uri)).await;
     let found = found.unwrap_or_default();
-    // myMPD may have a script that looks for lyrics elsewhere.
     if found.is_empty() {
+        let uri = json!({ "uri": params.text("uri")? });
+        if let Some(reply) = triggers::reply(app, triggers::LYRICS, uri).await {
+            let body = to_bytes(reply.into_body(), MAX_LYRICS).await;
+            let reply: Value =
+                serde_json::from_slice(&body.unwrap_or_default()).unwrap_or_default();
+            return match &reply["result"] {
+                Value::Object(lyrics) => Ok(Reply::Data(Value::Object(lyrics.clone()))),
+                _ => Err(Problem::new("lyrics", "No lyrics found")),
+            };
+        }
+        // myMPD may have a script that looks for lyrics elsewhere.
         return Ok(Reply::AskMympd);
     }
     Ok(Reply::Data(json!({

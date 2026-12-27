@@ -1,12 +1,12 @@
 //! The JSON-RPC methods this server answers itself. All others still go to myMPD.
 
 use crate::{
-    App, ask_mympd, automatic, library,
+    App, ask_mympd, automatic, home, library,
     mpd::{self, Command, Error, Pairs},
     player::Player,
-    playlists, radio, smart, song,
+    playlists, radio, scripts, smart, song, timers, triggers,
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 const PREFIX: &str = "MYMPD_API_";
 
@@ -97,15 +97,21 @@ const QUEUE_UPDATED: Reply = Reply::Done("queue", "Queue updated");
 
 pub type Outcome = Result<Reply, Problem>;
 
-pub struct Params<'a>(&'a Value);
+/// The values of a call, and its ID.
+pub struct Params<'a>(&'a Value, i64);
 
 impl<'a> Params<'a> {
     pub fn new(values: &'a Value) -> Self {
-        Params(values)
+        Params(values, 0)
     }
 
     pub fn all(&self) -> impl Iterator<Item = (&'a String, &'a Value)> + use<'a> {
         self.0.as_object().into_iter().flatten()
+    }
+
+    /// Browser tabs put their own ID in here.
+    pub fn request_id(&self) -> i64 {
+        self.1
     }
 
     fn value(&self, name: &str) -> Result<&Value, Problem> {
@@ -117,6 +123,20 @@ impl<'a> Params<'a> {
     pub fn text(&self, name: &str) -> Result<&str, Problem> {
         let text = self.value(name)?.as_str();
         text.ok_or_else(|| Problem::invalid(name))
+    }
+
+    pub fn filled(&self, name: &str) -> Result<&str, Problem> {
+        let text = self.text(name)?;
+        if text.is_empty() {
+            let message = "Value length for JSON path \"{path}\" is too short";
+            return Err(Problem::param(name, message));
+        }
+        Ok(text)
+    }
+
+    pub fn object(&self, name: &str) -> Result<&Map<String, Value>, Problem> {
+        let object = self.value(name)?.as_object();
+        object.ok_or_else(|| Problem::invalid(name))
     }
 
     pub fn flag(&self, name: &str) -> Result<bool, Problem> {
@@ -172,12 +192,28 @@ impl<'a> Params<'a> {
     }
 }
 
+/// The part of a list that a call asks for.
+pub fn page(params: &Params<'_>, items: Vec<Value>) -> Outcome {
+    let (offset, limit) = (params.id("offset")?, params.id("limit")?);
+    let total = items.len();
+    let items = items.into_iter().skip(offset as usize);
+    let data: Vec<_> = items.take(limit as usize).collect();
+    Ok(Reply::Data(json!({
+        "returnedEntities": data.len(),
+        "totalEntities": total,
+        "offset": offset,
+        "limit": limit,
+        "data": data,
+    })))
+}
+
 /// Answers a call, or returns None if myMPD has to.
 pub async fn answer(app: &App, call: &Value) -> Option<Value> {
     let full_name = call.get("method")?.as_str()?;
     let method = full_name.strip_prefix(PREFIX)?;
     let nothing = json!({});
-    let params = Params(call.get("params").unwrap_or(&nothing));
+    let request_id = call.get("id").and_then(Value::as_i64).unwrap_or(0);
+    let params = Params(call.get("params").unwrap_or(&nothing), request_id);
     let outcome = run(app, method, &params).await;
     let done = |facility, message, data| {
         json!({
@@ -221,6 +257,21 @@ async fn run(app: &App, method: &str, params: &Params<'_>) -> Outcome {
     }
     if method.starts_with("PRESET_") {
         return automatic::preset(app, method, params).await;
+    }
+    if method.starts_with("SCRIPT_") {
+        return scripts::answer(app, method, params).await;
+    }
+    if method.starts_with("TRIGGER_") {
+        return triggers::answer(app, method, params);
+    }
+    if method.starts_with("TIMER_") {
+        return timers::answer(app, method, params);
+    }
+    if method.starts_with("HOME_") {
+        return home::answer(app, method, params);
+    }
+    if ["LIKE", "RATING"].contains(&method) {
+        return triggers::rate(app, method, params).await;
     }
     if method == "SETTINGS_GET" {
         return settings(app).await;
@@ -654,6 +705,11 @@ async fn settings(app: &App) -> Outcome {
     };
     partition.extend(automatic.options()?);
     partition.insert("presets".into(), json!(automatic.presets()?));
+    if app.scripts.is_some() {
+        settings["triggerEvents"] = triggers::events();
+        settings["scriptsImportUri"] = json!(scripts::COLLECTION);
+        settings["features"]["featScripting"] = json!(true);
+    }
     Ok(Reply::Data(settings))
 }
 
@@ -726,7 +782,7 @@ mod tests {
     #[test]
     fn explains_wrong_params() {
         let values = json!({ "volume": 155, "seek": "x" });
-        let params = Params(&values);
+        let params = Params::new(&values);
         let problem = params.number("volume", 0, 100).unwrap_err();
         assert_eq!(problem.message, "Number is out of valid range");
         assert_eq!(problem.data, json!({ "path": "$.params.volume" }));
@@ -751,7 +807,11 @@ mod tests {
 
     #[test]
     fn only_accepts_whole_search_expressions() {
-        let check = |text: &str| Params(&json!({ "expression": text })).expression().is_ok();
+        let check = |text: &str| {
+            Params::new(&json!({ "expression": text }))
+                .expression()
+                .is_ok()
+        };
         assert!(check(""));
         assert!(check("((Title contains 'x'))"));
         assert!(!check("(("));

@@ -8,6 +8,7 @@ use crate::{
     radio::{self, Directory},
     song,
     store::{Kind, Store},
+    triggers,
 };
 use serde_json::{Map, Value, json};
 use std::{
@@ -89,8 +90,7 @@ fn check_options(params: &Params<'_>) -> Result<Vec<(String, Value)>, Problem> {
         };
         match name.as_str() {
             "jukeboxMode" => {
-                // Mode "script" needs scripts, which this server can't run yet.
-                if !["off", "song", "album"].contains(&params.text(name)?) {
+                if !["off", "song", "album", "script"].contains(&params.text(name)?) {
                     return Err(Problem::param(name, "Invalid jukebox mode"));
                 }
             }
@@ -320,6 +320,14 @@ async fn fill_queue(
     let Some(need) = missing(&status, wanted) else {
         return Ok(());
     };
+    if options["jukeboxMode"] == "script" {
+        // The script adds songs to the queue itself, and may plan more of them here.
+        if need > 0 {
+            let details = json!({ "addToQueue": need.to_string() });
+            triggers::fire(app, triggers::JUKEBOX, &details);
+        }
+        return Ok(());
+    }
     let mut changed = need > 0;
     let by_album = options["jukeboxMode"] == "album";
     let enough = if by_album {
@@ -542,6 +550,31 @@ pub async fn jukebox(app: &App, method: &str, params: &Params<'_>) -> Outcome {
             app.player.announce("update_jukebox", json!({}));
             Ok(Reply::Done("jukebox", "ok"))
         }
+        "JUKEBOX_LENGTH" => {
+            let length = automatic.plan.lock().await.len();
+            Ok(Reply::Data(json!({ "length": length })))
+        }
+        "JUKEBOX_APPEND_URIS" => {
+            let failed = || Problem::new("jukebox", "Failure adding songs to jukebox queue");
+            if automatic.options()?["jukeboxMode"] != "script" {
+                return Err(failed());
+            }
+            let mut songs = Vec::new();
+            for uri in params.texts("uris")? {
+                let command = Command::new("lsinfo").arg(&uri);
+                let found = app.library.mpd.one(command).await;
+                let song = mpd::split(&found.map_err(|_| failed())?, "file");
+                let song = song.into_iter().find(|song| song::uri(song) == uri);
+                songs.push(Planned {
+                    album: None,
+                    song: song.ok_or_else(failed)?,
+                    unique: format!("file {uri}"),
+                });
+            }
+            automatic.plan.lock().await.extend(songs);
+            app.player.announce("update_jukebox", json!({}));
+            Ok(Reply::Done("jukebox", "ok"))
+        }
         "JUKEBOX_CLEAR" | "JUKEBOX_RESTART" => {
             automatic.plan.lock().await.clear();
             app.player.announce("update_jukebox", json!({}));
@@ -549,6 +582,16 @@ pub async fn jukebox(app: &App, method: &str, params: &Params<'_>) -> Outcome {
             Ok(Reply::Done("jukebox", "ok"))
         }
         _ => Ok(Reply::AskMympd),
+    }
+}
+
+#[cfg(test)]
+pub fn in_memory() -> Automatic {
+    Automatic {
+        store: crate::store::in_memory(),
+        directory: Arc::new(Directory::new(Path::new("/nowhere"))),
+        filling: Mutex::default(),
+        plan: Mutex::default(),
     }
 }
 

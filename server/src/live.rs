@@ -1,6 +1,6 @@
 //! Live updates. Those about the player and the queue come from here, all others from myMPD.
 
-use crate::{App, ask_mympd};
+use crate::{App, ask_mympd, scripts};
 use axum::{
     extract::{
         State,
@@ -10,9 +10,9 @@ use axum::{
 };
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{future::pending, time::Duration};
 use tokio::{
-    sync::broadcast::error::RecvError,
+    sync::broadcast::{self, error::RecvError},
     time::{interval, sleep, timeout},
 };
 use tokio_tungstenite::{connect_async, tungstenite};
@@ -48,9 +48,27 @@ fn method(event: &Value) -> &str {
     event["method"].as_str().unwrap_or_default()
 }
 
+/// The next message of a script. Waits forever if this server runs none.
+async fn next_message(
+    messages: &mut Option<broadcast::Receiver<scripts::Message>>,
+) -> scripts::Message {
+    if let Some(messages) = messages {
+        loop {
+            match messages.recv().await {
+                Ok(message) => return message,
+                Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => break,
+            }
+        }
+    }
+    pending().await
+}
+
 /// Joins both sources for one browser tab. Ends when either side does, and the app then connects again.
 async fn relay(app: App, socket: WebSocket) {
     let mut ours = app.player.subscribe();
+    let mut messages = app.scripts.as_ref().map(|scripts| scripts.subscribe());
+    let mut client = None;
     let address = format!("ws://{}/ws/default", app.mympd);
     let Ok(Ok((mympd, _))) = timeout(CONNECT_TIMEOUT, connect_async(address)).await else {
         return;
@@ -70,6 +88,10 @@ async fn relay(app: App, socket: WebSocket) {
                 },
                 Err(RecvError::Closed) => return,
             },
+            message = next_message(&mut messages) => match message {
+                (Some(only), _) if Some(only) != client => continue,
+                (_, text) => text,
+            },
             message = from_mympd.next() => match message {
                 Some(Ok(tungstenite::Message::Text(text))) => {
                     let event = serde_json::from_str(&text).unwrap_or(Value::Null);
@@ -86,6 +108,9 @@ async fn relay(app: App, socket: WebSocket) {
                 match message {
                     // The ID of the tab, which myMPD needs for replies of scripts, and pings.
                     Some(Ok(Message::Text(text))) => {
+                        if let Some(id) = text.strip_prefix("id:") {
+                            client = id.parse().ok();
+                        }
                         let text = tungstenite::Message::text(text.as_str());
                         if to_mympd.send(text).await.is_err() {
                             return;

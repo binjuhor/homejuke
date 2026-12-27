@@ -1,18 +1,19 @@
 //! Covers, which MPD reads from the song's folder or from the song itself. Small ones still come from
 //! myMPD, since they can have files of their own, which MPD doesn't know.
 
-use crate::{App, files, forward, song};
+use crate::{App, files, forward, song, triggers};
 use axum::{
     body::Body,
     extract::{Path, Query, Request, State},
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
+use serde_json::json;
 use std::collections::HashMap;
 use tokio_util::io::ReaderStream;
 
 /// As in myMPD, since covers rarely change.
-const KEEP: &str = "private, max-age=604800";
+pub const KEEP: &str = "private, max-age=604800";
 
 /// The type of a picture by its first bytes. Only pictures that can't contain a script.
 fn picture_type(picture: &[u8]) -> Option<&'static str> {
@@ -76,7 +77,11 @@ pub async fn cover(
     let Some((picture, kind)) =
         picture.and_then(|picture| picture_type(&picture).map(|kind| (picture, kind)))
     else {
-        return forward(State(app), request).await;
+        let script = triggers::reply(&app, triggers::ALBUM_ART, json!({ "uri": uri })).await;
+        return match script {
+            Some(reply) => reply,
+            None => forward(State(app), request).await,
+        };
     };
     let headers = [
         (header::CONTENT_TYPE, kind),
@@ -84,6 +89,24 @@ pub async fn cover(
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
     ];
     (headers, picture).into_response()
+}
+
+/// Small covers. A script only has to look for those that no song has.
+pub async fn small_cover(
+    State(app): State<App>,
+    Query(query): Query<HashMap<String, String>>,
+    request: Request,
+) -> Response {
+    let uri = query.get("uri").map_or("", String::as_str);
+    let may_look = !uri.is_empty() && !song::is_stream(uri);
+    if may_look
+        && triggers::has(&app, triggers::ALBUM_ART)
+        && !matches!(app.covers.picture(uri).await, Ok(Some(_)))
+        && let Some(reply) = triggers::reply(&app, triggers::ALBUM_ART, json!({ "uri": uri })).await
+    {
+        return reply;
+    }
+    forward(State(app), request).await
 }
 
 /// Booklets. myMPD serves all other files of the music folder, if it knows where that is.

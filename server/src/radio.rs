@@ -7,10 +7,9 @@ use crate::{
     library::{compare_text, total},
     mpd::Pairs,
     store::{Kind, Store},
+    web,
 };
 use axum::body::{Body, to_bytes};
-use hyper_rustls::HttpsConnectorBuilder;
-use hyper_util::{client::legacy::Client, rt::TokioExecutor};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
@@ -127,16 +126,7 @@ impl Directory {
     }
 
     async fn update(&self) -> Result<(), String> {
-        // Newer methods against quantum computers don't matter for a public list, and are slow to build.
-        #[allow(deprecated)]
-        let provider = rustls::crypto::ring::default_provider();
-        let https = HttpsConnectorBuilder::new()
-            .with_provider_and_webpki_roots(provider)
-            .map_err(|error| error.to_string())?
-            .https_only()
-            .enable_http1()
-            .build();
-        let client: Client<_, Body> = Client::builder(TokioExecutor::new()).build(https);
+        let client = web::client();
         let address = DIRECTORY.parse().map_err(|_| "wrong address")?;
         let content = timeout(DOWNLOAD_TIMEOUT, async {
             let reply = client

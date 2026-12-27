@@ -3,7 +3,7 @@
 Both must use the same MPD, which must be one for tests: the queue is emptied and songs are played.
 It needs the songs of the browser test stack.
 
-    python compare.py <myMPD host:port> <server host:port> [player] [library] [songs]
+    python compare.py <myMPD host:port> <server host:port> [player] [library] [songs] [scripts]
 """
 import base64, json, os, socket, struct, sys, threading, time, urllib.error, urllib.parse, urllib.request
 
@@ -19,7 +19,9 @@ SONG_IDS = {"currentSongId", "nextSongId", "lastSongId", "songId"}
 READ_ONLY = {"DATABASE_SEARCH", "DATABASE_ALBUM_LIST", "DATABASE_ALBUM_DETAIL", "DATABASE_TAG_LIST",
              "DATABASE_FILESYSTEM_LIST", "SONG_DETAILS", "SONG_COMMENTS", "LYRICS_GET", "STATS",
              "PLAYLIST_LIST", "PLAYLIST_CONTENT_LIST"}
-LIVE = {"update_state", "update_queue", "update_volume", "update_options", "update_outputs", "update_stored_playlist"}
+LIVE = {"update_state", "update_queue", "update_volume", "update_options", "update_outputs", "update_stored_playlist",
+        "update_home"}
+RUNS_SCRIPTS = {"SCRIPT_EXECUTE", "RATING", "LIKE", "PLAYER_VOLUME_SET"}
 
 
 def queue(expression="", offset=0, limit=100):
@@ -146,6 +148,95 @@ STEPS = [
     ("NOPE", {}), ("TIMER_LIST", dict(offset=0, limit=100)), ("QUEUE_CLEAR", {}), ("PLAYER_STATE", {}),
 ]
 
+EVERY_DAY = [True] * 7
+# Shows all results of a call, whatever they are.
+SHOW = """local function show(...)
+  local values = table.pack(...)
+  for i = 1, values.n do values[i] = type(values[i]) == "table" and #values[i] .. " items" or tostring(values[i]) end
+  return table.concat(values, "; ")
+end
+return show("""
+# Run one by one, for their results.
+SNIPPETS = [
+    "return 'Hi ' .. tostring(mympd_arguments.Who)", "return 5", "return true", "return ''", "local x = 1", "error('oops', 0)",
+    "error({a = 1})", "local x = nil; return x.y", "return mympd.nope()", "return _VERSION .. mympd_env.scriptevent",
+    "return mympd_env.scriptname .. mympd_env.partition .. mympd_env.var.compare", "return tostring(mympd_env.var.nope)",
+    "return mympd.api('MYMPD_API_NOPE')", "mympd.notify_partition(1, 'to all') return 'done'", "return mympd.jsonrpc_error('E')",
+    "return mympd.jsonrpc_warn('W')", "mympd.init() return mympd_state.play_state .. mympd_state.volume .. mympd_state.queue_length",
+] + [SHOW + call + ")" for call in (
+    "mympd.api('MYMPD_API_PLAYER_VOLUME_SET', {volume = 155})", "mympd.api('MYMPD_API_PLAYER_STOP')",
+    "mympd.check_arguments({Who = 'notempty'})", "mympd.check_arguments({Who = 'number'})", "mympd.check_arguments({No = 'required'})",
+    "mympd.http_reply('200', 'A: b\\r\\n', 'x')", "mympd.http_reply('404', '', '')", "mympd.http_redirect('/z')",
+    "mympd.htmlencode('<a b=\"c\">&' .. \"'\")", "mympd.urlencode('a b/ü&~-_.')", "mympd.urldecode('a%20b+c', true)",
+    "mympd.urldecode('a+b', false)", "mympd.trim('  x ')", "mympd.splitlines(' a \\n b\\n')", "mympd.splitlines(' a \\n b\\n')[2]",
+    "mympd.isnilorempty('')", "mympd.isnilorempty(nil)", "mympd.isnilorempty('a')", "mympd.hash_md5('a')", "mympd.hash_sha1('a')",
+    "mympd.hash_sha256('a')", "mympd.os_capture('echo hi; echo there')", "mympd.firstTableValue({'q'})", "mympd.firstTableValue(nil)",
+    "mympd.tblvalue_in_list('a,b', {'b'})", "mympd.tblvalue_in_list('a,b', {'c'})", "mympd.read_file('/nope')",
+    "json.encode({})", "json.encode({1, 'ü', {b = true}})", "json.decode('{\"a\": [1, 2.5]}').a[2]", "json.decode('nonsense')",
+    "json.encode({1, a = 2})", "select(4, mympd.http_client('GET', 'http://nct-proxy:5000/info?url=ccc', '', ''))",
+    "mympd.http_client('GET', 'http://nowhere.invalid/', '', '')",
+)]
+
+
+def script(name, content, **more):
+    return ("SCRIPT_SAVE", dict(dict(script=name, oldscript="", file="", version=0, order=1, content=content, arguments=[]), **more))
+
+
+def trigger(name, event, script="Compare", **more):
+    return ("TRIGGER_SAVE", dict(dict(id=-1, name=name, event=event, partition="default", script=script, arguments={}), **more))
+
+
+def timer(name, **more):
+    return ("TIMER_SAVE", dict(dict(timerid=0, name=name, enabled=False, interval=0, startHour=1, startMinute=2, weekdays=EVERY_DAY,
+                                    action="script", subaction="Compare", volume=0, playlist="", preset="", arguments={}), **more))
+
+
+def widget(name, **more):
+    return ("HOME_WIDGET_SCRIPT_SAVE", dict(dict(replace=False, oldpos=0, name=name, size="2x2", refresh=0, script="Compare",
+                                                 arguments={"a": "b"}), **more))
+
+
+def script_steps():
+    listed = [page("TRIGGER_LIST"), page("HOME_ICON_LIST"), page("SCRIPT_VAR_LIST")]
+    yield from [
+        script("Compare", "return 1", arguments=["Who"]), script("Compare", "return (("), script("a/b", "return 1"),
+        script("Compare", None), ("SCRIPT_GET", dict(script="Compare")), ("SCRIPT_GET", dict(script="nope")),
+        ("SCRIPT_VALIDATE", dict(script="x", content="return ((")), ("SCRIPT_VALIDATE", dict(script="x", content="return 1")),
+        script("Compared", "return 2", oldscript="Compare", order=0), ("SCRIPT_GET", dict(script="Compare")),
+        page("SCRIPT_LIST", all=True), page("SCRIPT_LIST", all=False), script("Compare", "", oldscript="nope"),
+        ("SCRIPT_RM", dict(script="Compared")), ("SCRIPT_RM", dict(script="Compared")), ("SCRIPT_EXECUTE", dict(script="nope", event="user", arguments={})),
+        ("SCRIPT_VAR_SET", dict(key="compare", value='v "1"')), ("SCRIPT_VAR_SET", dict(key="", value="x")),
+        ("SCRIPT_VAR_SET", dict(key="x", value="")), *listed,
+    ]
+    for content in SNIPPETS:
+        yield script("Compare", content)
+        yield ("SCRIPT_EXECUTE", dict(script="Compare", event="user", arguments={"Who": "Tết"}))
+    page_of = "return mympd.http_reply('%s', 'Content-Type: text/x\\r\\n', mympd_env.scriptevent .. (mympd_arguments.a or ''))"
+    for status in ("200", "404"):
+        yield script("Compare", page_of % status)
+        yield ("COVER", dict(path="script/default/Compare?a=x%20y%2Bz"))
+    yield from [
+        script("Compare", "return mympd.http_redirect('/z')"), ("COVER", dict(path="script/default/Compare")),
+        script("Compare", "local a = mympd_arguments return 'Ran ' .. tostring(a.A) .. tostring(a.uri) .. tostring(a.vote) .. tostring(a.type)"),
+        trigger("rated", -6, arguments={"A": "x"}), trigger("after", 64), trigger("before", 16), trigger("", 16), page("TRIGGER_LIST"),
+        ("RATING", dict(uri="one.mp3", type="song", rating=4)), ("LIKE", dict(uri="one.mp3", type="song", like=2)),
+        ("RATING", dict(uri="one.mp3", type="song", rating=11)), ("LIKE", dict(uri="nope.mp3", type="song", like=1)),
+        ("RATING", dict(uri="Alice", type="Artist", rating=4)), ("RATING", dict(uri="x", type="bogus", rating=4)),
+        ("PLAYER_VOLUME_SET", dict(volume=44)), ("PLAYER_VOLUME_SET", dict(volume=100)),
+        trigger("changed", 128, id=0), trigger("changed", 128, id=99), page("TRIGGER_LIST"),
+        *[("TRIGGER_RM", dict(id=0))] * 4, page("TRIGGER_LIST"),
+        page("TIMER_LIST"), timer("daily", interval=86400), timer("once"), timer("", interval=5), timer("late", startHour=24),
+        timer("days", weekdays=[True]), page("TIMER_LIST"), ("TIMER_RM", dict(timerid=150)),
+        ("HOME_ICON_SAVE", dict(replace=False, oldpos=0, name="icon", ligature="star", bgcolor="#28a745", color="#ffffff", image="",
+                                cmd="gotoPlaylist", options=["x"])),
+        widget("one"), widget("two"), widget("changed", replace=True, oldpos=1), widget("changed", replace=True, oldpos=77), widget(""),
+        ("HOME_WIDGET_IFRAME_SAVE", dict(replace=False, oldpos=0, name="page", uri="https://example.com", size="2x2", refresh=0)),
+        *listed, ("HOME_ICON_MOVE", {"from": 0, "to": 3}), page("HOME_ICON_LIST"), ("HOME_ICON_MOVE", {"from": 3, "to": 1}),
+        ("HOME_ICON_MOVE", {"from": 50, "to": 0}), page("HOME_ICON_LIST"), ("HOME_ICON_GET", dict(pos=0)), ("HOME_ICON_GET", dict(pos=9)),
+        *[("HOME_ICON_RM", dict(pos=0))] * 5, *listed,
+        ("SCRIPT_VAR_DELETE", dict(key="compare")), ("SCRIPT_VAR_DELETE", dict(key="compare")), ("SCRIPT_RM", dict(script="Compare")),
+    ]
+
 
 class Side:
     def __init__(self, address):
@@ -233,8 +324,12 @@ class Side:
             self.events.clear()
             reply = self.call(method, sent)
             time.sleep(0.12)
+            if method in RUNS_SCRIPTS:
+                time.sleep(0.3)
             # Several updates in a row say the same, so only the kinds and the last state count.
             kinds = sorted({event["method"] for event in self.events} & LIVE)
+            told = [event["params"] for event in self.events if event["method"] == "notify"]
+            kinds += sorted((note for note in told if note["facility"] == "script"), key=str)
             results.append((method, params, self.tidy(reply, failed="error" in reply), kinds))
         return results
 
@@ -282,7 +377,8 @@ def differences(a, b, path=""):
 
 def main():
     old, new = (Side(address) for address in sys.argv[1:3])
-    steps = {"player": STEPS, "library": LIBRARY_STEPS, "songs": everything(old)}
+    steps = {"player": STEPS, "library": LIBRARY_STEPS, "songs": everything(old),
+             "scripts": list(script_steps())}
     # Any of these names after the addresses runs only that part.
     chosen = [step for name in sys.argv[3:] or steps for step in steps[name]]
     old, new = old.run(chosen), new.run(chosen)

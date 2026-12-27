@@ -2,7 +2,7 @@
 
 use crate::{
     mpd::{self, Client, Command, Connection, Error, Pairs},
-    song,
+    song, triggers,
 };
 use serde_json::{Value, json};
 use std::{
@@ -15,7 +15,8 @@ use tokio::{
 };
 
 const RETRY: Duration = Duration::from_secs(1);
-const WATCHED: &str = "playlist player mixer options output";
+const WATCHED: &str = "playlist player mixer options output database update stored_playlist sticker subscription \
+     message partition neighbor mount";
 
 /// Things MPD doesn't remember.
 #[derive(Default)]
@@ -41,6 +42,8 @@ pub struct Player {
     pub mpd: Client,
     memory: Mutex<Memory>,
     events: broadcast::Sender<String>,
+    /// What MPD reports, as numbers of trigger events.
+    news: broadcast::Sender<i64>,
     /// Wakes up the jukebox.
     pub changed: Notify,
 }
@@ -81,12 +84,17 @@ impl Player {
             mpd: Client::new(address),
             memory: Mutex::default(),
             events: broadcast::channel(64).0,
+            news: broadcast::channel(64).0,
             changed: Notify::new(),
         })
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<String> {
         self.events.subscribe()
+    }
+
+    pub fn events_of_mpd(&self) -> broadcast::Receiver<i64> {
+        self.news.subscribe()
     }
 
     pub fn announce(&self, method: &str, params: Value) {
@@ -146,9 +154,17 @@ impl Player {
         self.announce_state("update_state").await?;
         eprintln!("Connected to MPD at {}", self.mpd.address);
         *reported = false;
+        let _ = self.news.send(triggers::CONNECTED);
         loop {
             // MPD remembers what changes while nobody waits, so nothing gets lost in between.
-            for subsystem in connection.idle(WATCHED).await? {
+            let changes = connection.idle(WATCHED).await;
+            if changes.is_err() {
+                let _ = self.news.send(triggers::DISCONNECTED);
+            }
+            for subsystem in changes? {
+                if let Some(event) = triggers::event_of(&subsystem) {
+                    let _ = self.news.send(event);
+                }
                 if ["playlist", "player"].contains(&subsystem.as_str()) {
                     self.changed.notify_one();
                 }

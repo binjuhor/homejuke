@@ -7,15 +7,21 @@ mod automatic;
 mod covers;
 mod files;
 mod filter;
+mod home;
 mod library;
 mod live;
 mod mpd;
 mod player;
 mod playlists;
 mod radio;
+mod runner;
+mod scripts;
 mod smart;
 mod song;
 mod store;
+mod timers;
+mod triggers;
+mod web;
 
 use automatic::Automatic;
 use axum::{
@@ -32,14 +38,19 @@ use hyper_util::{
 };
 use library::Library;
 use player::Player;
+use scripts::Scripts;
 use serde_json::Value;
 use std::{env, error::Error, path::PathBuf, sync::Arc, time::Duration};
-use tokio::{net::TcpListener, time::timeout};
+use tokio::{
+    net::TcpListener,
+    time::{sleep, timeout},
+};
 
 /// myMPD itself takes 16 KB at most, and the gateway passes on up to 32.
 const MAX_CALL: usize = 64 * 1024;
 /// The list of smart playlists can be long.
 const MAX_REPLY: usize = 4 * 1024 * 1024;
+const FAREWELL: Duration = Duration::from_secs(1);
 const ASK_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
@@ -52,6 +63,8 @@ pub struct App {
     music: Option<PathBuf>,
     /// Radio stations, the jukebox, smart playlists and presets. Without a data folder, these stay with myMPD.
     automatic: Option<Arc<Automatic>>,
+    /// Scripts, timers, triggers and the home page. Without an address to run scripts, these stay with myMPD.
+    scripts: Option<Arc<Scripts>>,
     /// Host and port.
     mympd: String,
     http: Client<HttpConnector, Body>,
@@ -150,11 +163,35 @@ async fn wait_for_stop() {
     }
 }
 
+async fn listen(address: &str, router: Router) {
+    let listener = match TcpListener::bind(address).await {
+        Ok(listener) => listener,
+        Err(error) => {
+            eprintln!("Cannot listen on {address}: {error}");
+            std::process::exit(1);
+        }
+    };
+    println!("HomeJuke server listening on {address}");
+    // Doesn't wait for open connections to end, since live updates never do.
+    tokio::select! {
+        result = async { axum::serve(listener, router).await } => {
+            if let Err(error) = result {
+                eprintln!("{error}");
+            }
+        }
+        () = wait_for_stop() => {}
+    }
+}
+
 #[tokio::main]
 async fn main() {
+    let address = setting("LISTEN_ADDRESS", "0.0.0.0:8080");
+    if env::args().nth(1).as_deref() == Some("run-scripts") {
+        let server = setting("SERVER_ADDRESS", "homejuke-server:8080");
+        return listen(&address, runner::router(format!("http://{server}/"))).await;
+    }
     let mympd = setting("MYMPD_ADDRESS", "mympd:8080");
     let mpd = setting("MPD_ADDRESS", "mpd:6600");
-    let address = setting("LISTEN_ADDRESS", "0.0.0.0:8080");
 
     let folder = |name| {
         Some(setting(name, ""))
@@ -167,6 +204,21 @@ async fn main() {
         Err(error) => {
             eprintln!("Cannot save data in {}: {error}", folder.display());
             std::process::exit(1);
+        }
+    });
+
+    let runner = Some(setting("SCRIPTS_ADDRESS", "")).filter(|address| !address.is_empty());
+    let scripts = runner.map(|runner| {
+        let (Some(folder), Some(automatic)) = (folder("DATA_FOLDER"), &automatic) else {
+            eprintln!("SCRIPTS_ADDRESS needs DATA_FOLDER, where the scripts are kept.");
+            std::process::exit(1);
+        };
+        match Scripts::open(runner, folder.join("scripts"), automatic.clone()) {
+            Ok(scripts) => Arc::new(scripts),
+            Err(error) => {
+                eprintln!("Cannot save scripts in {}: {error}", folder.display());
+                std::process::exit(1);
+            }
         }
     });
 
@@ -185,6 +237,7 @@ async fn main() {
         covers,
         music,
         automatic,
+        scripts,
         mympd,
         http,
     };
@@ -197,31 +250,35 @@ async fn main() {
             tokio::spawn(live::follow_jukebox(app.clone()));
         }
     }
+    if let Some(scripts) = &app.scripts {
+        tokio::spawn(triggers::follow(app.clone()));
+        tokio::spawn(timers::follow(app.clone(), scripts.clone()));
+    }
+    let last = app.clone();
     let router = Router::new()
         .route("/api/default", post(call))
         .route("/ws/default", get(live::connect))
         .route("/albumart", get(covers::cover))
+        .route("/albumart-thumb", get(covers::small_cover))
+        .route("/tagart", get(scripts::picture))
+        .route("/playlistart", get(scripts::picture))
+        .route("/folderart", get(scripts::picture))
+        .route(
+            "/script/default/{name}",
+            get(scripts::page).post(scripts::page),
+        )
+        .route("/script-message", post(scripts::message))
+        .route("/proxy", get(scripts::import))
         .route("/music/{*path}", get(covers::booklet))
         .route("/health", any(health))
         .fallback(forward)
         .layer(DefaultBodyLimit::disable())
         .with_state(app);
 
-    let listener = match TcpListener::bind(&address).await {
-        Ok(listener) => listener,
-        Err(error) => {
-            eprintln!("Cannot listen on {address}: {error}");
-            std::process::exit(1);
-        }
-    };
-    println!("HomeJuke server listening on {address}");
-    // Doesn't wait for open connections to end, since live updates never do.
-    tokio::select! {
-        result = async { axum::serve(listener, router).await } => {
-            if let Err(error) = result {
-                eprintln!("{error}");
-            }
-        }
-        () = wait_for_stop() => {}
+    listen(&address, router).await;
+    if triggers::has(&last, triggers::STOP) {
+        triggers::fire(&last, triggers::STOP, &Value::Null);
+        // Long enough to reach the program that runs it.
+        sleep(FAREWELL).await;
     }
 }

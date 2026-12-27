@@ -12,6 +12,8 @@ pub enum Kind {
     Preset,
     SmartPlaylist,
     Station,
+    Variable,
+    List,
 }
 
 impl Kind {
@@ -21,11 +23,17 @@ impl Kind {
             Kind::Preset => "preset",
             Kind::SmartPlaylist => "smart playlist",
             Kind::Station => "station",
+            Kind::Variable => "variable",
+            Kind::List => "list",
         }
     }
 }
 
-pub struct Store(Mutex<Connection>);
+pub struct Store {
+    connection: Mutex<Connection>,
+    /// Held while a list changes.
+    changing: Mutex<()>,
+}
 
 impl From<rusqlite::Error> for Problem {
     fn from(error: rusqlite::Error) -> Self {
@@ -51,12 +59,15 @@ impl Store {
             ) WITHOUT ROWID",
             [],
         )?;
-        Ok(Store(Mutex::new(connection)))
+        Ok(Store {
+            connection: Mutex::new(connection),
+            changing: Mutex::default(),
+        })
     }
 
     pub fn get(&self, kind: Kind, name: &str) -> Result<Option<Value>> {
         let text: Option<String> = self
-            .0
+            .connection
             .lock()
             .unwrap()
             .query_row(
@@ -70,7 +81,7 @@ impl Store {
 
     /// All entries of a kind, by name.
     pub fn all(&self, kind: Kind) -> Result<Vec<(String, Value)>> {
-        let connection = self.0.lock().unwrap();
+        let connection = self.connection.lock().unwrap();
         let mut query = connection
             .prepare("SELECT name, content FROM entries WHERE kind = ?1 ORDER BY name")?;
         let rows = query.query_map([kind.name()], |row| {
@@ -89,7 +100,7 @@ impl Store {
 
     /// Saves entries and removes the one with the old name, if that is given.
     pub fn replace(&self, kind: Kind, old: Option<&str>, entries: &[(&str, &Value)]) -> Result<()> {
-        let mut connection = self.0.lock().unwrap();
+        let mut connection = self.connection.lock().unwrap();
         let change = connection.transaction()?;
         if let Some(old) = old {
             change.execute(
@@ -106,9 +117,29 @@ impl Store {
         change.commit()
     }
 
+    /// Things that have an order, such as the shortcuts of the home page.
+    pub fn list(&self, name: &str) -> Result<Vec<Value>> {
+        Ok(match self.get(Kind::List, name)? {
+            Some(Value::Array(items)) => items,
+            _ => Vec::new(),
+        })
+    }
+
+    /// Changes a list, unless there is a problem. Nothing else can change it meanwhile.
+    pub fn change_list(
+        &self,
+        name: &str,
+        change: impl FnOnce(&mut Vec<Value>) -> std::result::Result<(), Problem>,
+    ) -> std::result::Result<(), Problem> {
+        let _turn = self.changing.lock().unwrap();
+        let mut items = self.list(name)?;
+        change(&mut items)?;
+        Ok(self.set(Kind::List, &[(name, &Value::Array(items))])?)
+    }
+
     /// Returns whether there was such an entry.
     pub fn remove(&self, kind: Kind, name: &str) -> Result<bool> {
-        let removed = self.0.lock().unwrap().execute(
+        let removed = self.connection.lock().unwrap().execute(
             "DELETE FROM entries WHERE kind = ?1 AND name = ?2",
             params![kind.name(), name],
         )?;
@@ -137,6 +168,22 @@ mod tests {
         assert!(!store.remove(Kind::Station, "Night").unwrap());
         let kept = store.get(Kind::Preset, "Night").unwrap();
         assert_eq!(kept, Some(json!({ "random": true })));
+    }
+
+    #[test]
+    fn leaves_lists_alone_after_a_problem() {
+        let store = in_memory();
+        let add = |items: &mut Vec<Value>| {
+            items.push(json!(1));
+            Ok(())
+        };
+        store.change_list("home", add).unwrap();
+        let fail = |items: &mut Vec<Value>| {
+            items.clear();
+            Err(Problem::new("home", "no"))
+        };
+        assert!(store.change_list("home", fail).is_err());
+        assert_eq!(store.list("home").unwrap(), [json!(1)]);
     }
 
     #[test]
