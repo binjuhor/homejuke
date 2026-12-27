@@ -13,7 +13,7 @@ A web player for a home music box: control the music playing on your own machine
 
 <img src="docs/images/phone.png" alt="HomeJuke on a phone" width="300">
 
-HomeJuke is the user interface. [MPD](https://www.musicpd.org/) plays the music, and [myMPD](https://github.com/jcorporation/myMPD) provides the API and runs the scripts. It needs a server with both and with a login, such as the Docker setup it is developed with.
+HomeJuke is the user interface, with a server of its own in the making. [MPD](https://www.musicpd.org/) plays the music, and [myMPD](https://github.com/jcorporation/myMPD) provides the API and runs the scripts. It needs a server with both and with a login, such as the Docker setup it is developed with.
 
 **Status:** early development. Made for myMPD 27.0.0.
 

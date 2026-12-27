@@ -20,6 +20,17 @@ npm test
 
 The browser tests in `e2e/` need the test server of the Docker setup, which starts them with `e2e/run.sh`. It has its own silent player, so it never touches your music.
 
+## The server
+
+`server/` is written in Rust and will replace myMPD step by step. So far it answers the player and queue methods and sends the live updates about them. It passes everything else on to myMPD. It has no login, so it must stay behind the gateway.
+
+```bash
+cd server
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+`tests/compare.py` runs the same steps on myMPD and on the server and shows every difference. It empties the queue, so only use it with the test server. Write the server from what myMPD does and from its public documentation, and never copy its source, which has another license.
+
 ## Good to know
 
 - **Text** goes into `src/i18n/en.ts`, never into components. A new language will be a second file with the same shape.

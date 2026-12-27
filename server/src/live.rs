@@ -1,0 +1,149 @@
+//! Live updates. Those about the player and the queue come from here, all others from myMPD.
+
+use crate::{App, ask_mympd};
+use axum::{
+    extract::{
+        State,
+        ws::{Message, WebSocket, WebSocketUpgrade},
+    },
+    response::Response,
+};
+use futures_util::{SinkExt, StreamExt};
+use serde_json::{Value, json};
+use std::time::Duration;
+use tokio::{
+    sync::broadcast::error::RecvError,
+    time::{interval, sleep, timeout},
+};
+use tokio_tungstenite::{connect_async, tungstenite};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const RETRY: Duration = Duration::from_secs(2);
+const PING: Duration = Duration::from_secs(20);
+/// Clients only send short texts, such as "ping".
+const MAX_MESSAGE: usize = 1024;
+
+/// myMPD sends these too, but would only repeat what this server has already said.
+/// "update_options" is not among them, since the jukebox can turn itself off.
+const OURS: [&str; 4] = [
+    "update_state",
+    "update_queue",
+    "update_volume",
+    "update_outputs",
+];
+
+/// Live updates after which the jukebox may have turned itself off.
+const JUKEBOX_NEWS: [&str; 3] = ["update_options", "update_jukebox", "notify"];
+
+pub async fn connect(State(app): State<App>, upgrade: WebSocketUpgrade) -> Response {
+    upgrade
+        .max_message_size(MAX_MESSAGE)
+        .on_upgrade(|socket| async move { relay(app, socket).await })
+}
+
+fn method(event: &Value) -> &str {
+    event["method"].as_str().unwrap_or_default()
+}
+
+/// Joins both sources for one browser tab. Ends when either side does, and the app then connects again.
+async fn relay(app: App, socket: WebSocket) {
+    let mut ours = app.player.subscribe();
+    let address = format!("ws://{}/ws/default", app.mympd);
+    let Ok(Ok((mympd, _))) = timeout(CONNECT_TIMEOUT, connect_async(address)).await else {
+        return;
+    };
+    let (mut to_mympd, mut from_mympd) = mympd.split();
+    let (mut to_browser, mut from_browser) = socket.split();
+    loop {
+        let text = tokio::select! {
+            event = ours.recv() => match event {
+                Ok(event) => event,
+                // This tab is too slow. The current state makes up for what it missed.
+                Err(RecvError::Lagged(_)) => match app.player.state().await {
+                    Ok(state) => {
+                        json!({ "jsonrpc": "2.0", "method": "update_state", "params": state }).to_string()
+                    }
+                    Err(_) => return,
+                },
+                Err(RecvError::Closed) => return,
+            },
+            message = from_mympd.next() => match message {
+                Some(Ok(tungstenite::Message::Text(text))) => {
+                    let event = serde_json::from_str(&text).unwrap_or(Value::Null);
+                    if OURS.contains(&method(&event)) {
+                        continue;
+                    }
+                    text.to_string()
+                }
+                Some(Ok(tungstenite::Message::Close(_)) | Err(_)) | None => return,
+                Some(Ok(_)) => continue,
+            },
+            message = from_browser.next() => {
+                match message {
+                    // The ID of the tab, which myMPD needs for replies of scripts, and pings.
+                    Some(Ok(Message::Text(text))) => {
+                        let text = tungstenite::Message::text(text.as_str());
+                        if to_mympd.send(text).await.is_err() {
+                            return;
+                        }
+                    }
+                    Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                    Some(Ok(_)) => {}
+                }
+                continue;
+            }
+        };
+        if to_browser.send(Message::text(text)).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Listens to myMPD for as long as the server runs, for what only the jukebox knows.
+pub async fn follow_jukebox(app: App) {
+    loop {
+        let address = format!("ws://{}/ws/default", app.mympd);
+        if let Ok((mut socket, _)) = connect_async(address).await {
+            check_jukebox(&app).await;
+            let mut ping = interval(PING);
+            loop {
+                tokio::select! {
+                    _ = ping.tick() => {
+                        if socket.send(tungstenite::Message::text("ping")).await.is_err() {
+                            break;
+                        }
+                    }
+                    message = socket.next() => match message {
+                        Some(Ok(tungstenite::Message::Text(text))) => {
+                            let event = serde_json::from_str(&text).unwrap_or(Value::Null);
+                            if JUKEBOX_NEWS.contains(&method(&event)) {
+                                check_jukebox(&app).await;
+                            }
+                        }
+                        Some(Ok(_)) => {}
+                        Some(Err(_)) | None => break,
+                    },
+                }
+            }
+        }
+        sleep(RETRY).await;
+    }
+}
+
+/// No live update has the reason why the jukebox stopped, so this asks for it.
+async fn check_jukebox(app: &App) {
+    let call =
+        json!({ "jsonrpc": "2.0", "id": 0, "method": "MYMPD_API_PLAYER_STATE", "params": {} });
+    let state = match ask_mympd(app, &call).await {
+        Ok(state) => state,
+        Err(problem) => return eprintln!("myMPD did not tell its state: {problem}"),
+    };
+    let Some(error) = state["result"]["lastJukeboxError"].as_str() else {
+        return;
+    };
+    if app.player.set_jukebox_error(error)
+        && let Err(problem) = app.player.announce_state("update_state").await
+    {
+        eprintln!("{problem}");
+    }
+}
