@@ -289,7 +289,7 @@ test('shows the output of a widget without running any code in it', async ({ pag
   const requests: string[] = [];
   page.on('request', (request) => requests.push(new URL(request.url()).pathname));
   await page.goto('/app/#/scripts');
-  await page.getByRole('button', { name: 'Add widget' }).click();
+  await page.getByRole('button', { name: 'Add widget', exact: true }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name').fill('Hello');
   await dialog.getByLabel('Run this script').selectOption('Widget');

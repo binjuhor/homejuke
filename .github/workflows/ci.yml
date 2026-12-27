@@ -20,6 +20,19 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable && rustup default stable && rustup component add rustfmt clippy
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+      - run: docker build .
+
   secrets:
     runs-on: ubuntu-latest
     steps:

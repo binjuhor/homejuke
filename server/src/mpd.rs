@@ -1,0 +1,280 @@
+//! A small client for MPD's text protocol: https://mpd.readthedocs.io/en/stable/protocol.html
+
+use std::{fmt, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    net::TcpStream,
+    sync::Mutex,
+    time::{Instant, timeout},
+};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Long, because loading a large playlist can take a while on a small computer.
+const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
+/// MPD closes connections that are silent for a minute, so older ones are checked before use.
+const CHECK_AFTER: Duration = Duration::from_secs(10);
+
+/// MPD does nothing else while it works on a command, so slow ones are worth knowing about.
+const SLOW: Duration = Duration::from_secs(1);
+
+/// The "name: value" lines of a reply, in order, since names repeat.
+pub type Pairs = Vec<(String, String)>;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Error {
+    /// MPD refused a command.
+    Refused { command: String, message: String },
+    /// No usable connection.
+    Offline(String),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Error::Refused { command, message } => write!(f, "{command}: {message}"),
+            Error::Offline(reason) => write!(f, "No connection to MPD: {reason}"),
+        }
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        Error::Offline(error.to_string())
+    }
+}
+
+/// One command, with its arguments already quoted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Command(String);
+
+impl Command {
+    pub fn new(name: &str) -> Self {
+        Command(name.to_string())
+    }
+
+    /// Without arguments, which could be private.
+    fn name(&self) -> &str {
+        self.0.split(' ').next().unwrap_or_default()
+    }
+
+    /// Adds a quoted argument. A line break would start another command, so it is left out.
+    pub fn arg(mut self, value: impl fmt::Display) -> Self {
+        self.0.push_str(" \"");
+        for c in value.to_string().chars() {
+            match c {
+                '\n' | '\r' | '\0' => continue,
+                '"' | '\\' => self.0.push('\\'),
+                _ => {}
+            }
+            self.0.push(c);
+        }
+        self.0.push('"');
+        self
+    }
+}
+
+pub struct Connection {
+    stream: BufReader<TcpStream>,
+    last_used: Instant,
+}
+
+impl Connection {
+    pub async fn open(address: &str) -> Result<Self, Error> {
+        let stream = timeout(CONNECT_TIMEOUT, TcpStream::connect(address))
+            .await
+            .map_err(|_| Error::Offline("connecting took too long".into()))??;
+        stream.set_nodelay(true)?;
+        let mut connection = Connection {
+            stream: BufReader::new(stream),
+            last_used: Instant::now(),
+        };
+        let greeting = timeout(CONNECT_TIMEOUT, connection.line())
+            .await
+            .map_err(|_| Error::Offline("no greeting".into()))??;
+        if !greeting.starts_with("OK MPD ") {
+            return Err(Error::Offline("this is not MPD".into()));
+        }
+        Ok(connection)
+    }
+
+    async fn line(&mut self) -> Result<String, Error> {
+        let mut line = Vec::new();
+        if self.stream.read_until(b'\n', &mut line).await? == 0 {
+            return Err(Error::Offline("connection closed".into()));
+        }
+        if line.last() == Some(&b'\n') {
+            line.pop();
+        }
+        Ok(String::from_utf8_lossy(&line).into_owned())
+    }
+
+    /// Runs the commands in one go and returns a reply for each. MPD stops at the first that fails.
+    pub async fn run(&mut self, commands: &[Command]) -> Result<Vec<Pairs>, Error> {
+        let mut text = String::from("command_list_ok_begin\n");
+        for command in commands {
+            text.push_str(&command.0);
+            text.push('\n');
+        }
+        text.push_str("command_list_end\n");
+        self.stream.get_mut().write_all(text.as_bytes()).await?;
+
+        let mut replies = Vec::with_capacity(commands.len());
+        let mut reply = Pairs::new();
+        loop {
+            let line = self.line().await?;
+            if line == "list_OK" {
+                replies.push(std::mem::take(&mut reply));
+            } else if line == "OK" {
+                self.last_used = Instant::now();
+                return Ok(replies);
+            } else if line.starts_with("ACK ") {
+                self.last_used = Instant::now();
+                return Err(refusal(&line));
+            } else if let Some((name, value)) = line.split_once(": ") {
+                reply.push((name.to_string(), value.to_string()));
+            }
+        }
+    }
+
+    /// Waits until something changes in one of the subsystems, and returns the ones that did.
+    pub async fn idle(&mut self, subsystems: &str) -> Result<Vec<String>, Error> {
+        let text = format!("idle {subsystems}\n");
+        self.stream.get_mut().write_all(text.as_bytes()).await?;
+        let mut changed = Vec::new();
+        loop {
+            let line = self.line().await?;
+            if line == "OK" {
+                return Ok(changed);
+            } else if line.starts_with("ACK ") {
+                return Err(refusal(&line));
+            } else if let Some(name) = line.strip_prefix("changed: ") {
+                changed.push(name.to_string());
+            }
+        }
+    }
+}
+
+/// Reads "ACK [50@0] {playid} No such song".
+fn refusal(line: &str) -> Error {
+    let (command, message) = line
+        .split_once('{')
+        .and_then(|(_, rest)| rest.split_once("} "))
+        .unwrap_or(("", line));
+    Error::Refused {
+        command: command.to_string(),
+        message: message.to_string(),
+    }
+}
+
+/// Runs commands one after another over a shared connection.
+pub struct Client {
+    pub address: String,
+    connection: Mutex<Option<Connection>>,
+}
+
+impl Client {
+    pub fn new(address: String) -> Self {
+        Client {
+            address,
+            connection: Mutex::new(None),
+        }
+    }
+
+    /// Never repeats commands after a failure, since "next" must not run twice.
+    pub async fn run(&self, commands: &[Command]) -> Result<Vec<Pairs>, Error> {
+        let mut shared = self.connection.lock().await;
+        // Only put back after a complete reply. A request that is cancelled halfway leaves
+        // unread lines behind, which the next command would take for its own.
+        let mut connection = match shared.take() {
+            Some(mut connection) if connection.last_used.elapsed() > CHECK_AFTER => {
+                let ping = [Command::new("ping")];
+                match timeout(CONNECT_TIMEOUT, connection.run(&ping)).await {
+                    Ok(Ok(_)) => connection,
+                    _ => Connection::open(&self.address).await?,
+                }
+            }
+            Some(connection) => connection,
+            None => Connection::open(&self.address).await?,
+        };
+        let started = Instant::now();
+        let result = timeout(REPLY_TIMEOUT, connection.run(commands))
+            .await
+            .unwrap_or_else(|_| Err(Error::Offline("no reply in time".into())));
+        if started.elapsed() > SLOW {
+            let names: Vec<_> = commands.iter().map(Command::name).collect();
+            let seconds = started.elapsed().as_secs_f32();
+            eprintln!("MPD took {seconds:.1} s for: {}", names.join(", "));
+        }
+        if !matches!(result, Err(Error::Offline(_))) {
+            *shared = Some(connection);
+        }
+        result
+    }
+
+    pub async fn one(&self, command: Command) -> Result<Pairs, Error> {
+        Ok(self.run(&[command]).await?.pop().unwrap_or_default())
+    }
+}
+
+/// The first value with this name.
+pub fn get<'a>(pairs: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    pairs
+        .iter()
+        .find(|(key, _)| key == name)
+        .map(|(_, value)| value.as_str())
+}
+
+pub fn number(pairs: &[(String, String)], name: &str) -> Option<i64> {
+    // Whole seconds are enough where MPD gives fractions.
+    get(pairs, name)?.split('.').next()?.parse().ok()
+}
+
+/// Splits a list of things, each of which starts with the same name.
+pub fn split(pairs: &Pairs, first: &str) -> Vec<Pairs> {
+    let mut items: Vec<Pairs> = Vec::new();
+    for pair in pairs {
+        if pair.0 == first {
+            items.push(Pairs::new());
+        }
+        if let Some(item) = items.last_mut() {
+            item.push(pair.clone());
+        }
+    }
+    items
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quotes_arguments() {
+        let command = Command::new("add").arg(r#"It's "quoted" \ fine"#).arg(3);
+        assert_eq!(command.0, r#"add "It's \"quoted\" \\ fine" "3""#);
+    }
+
+    #[test]
+    fn an_argument_cannot_start_another_command() {
+        assert_eq!(Command::new("add").arg("a\nclear\r\0").0, r#"add "aclear""#);
+    }
+
+    #[test]
+    fn reads_refusals() {
+        let expected = Error::Refused {
+            command: "playid".into(),
+            message: "No such song".into(),
+        };
+        assert_eq!(refusal("ACK [50@0] {playid} No such song"), expected);
+    }
+
+    #[test]
+    fn splits_lists() {
+        let pairs: Pairs = [("file", "a"), ("Title", "A"), ("file", "b")]
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .to_vec();
+        let items = split(&pairs, "file");
+        assert_eq!(items.len(), 2);
+        assert_eq!(get(&items[0], "Title"), Some("A"));
+        assert_eq!(get(&items[1], "Title"), None);
+    }
+}
