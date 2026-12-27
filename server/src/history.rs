@@ -5,6 +5,7 @@ use crate::{
     api::{Outcome, Params, Problem, Reply},
     filter::Filter,
     mpd::{self, Command, Error, Pairs},
+    names,
     settings::Settings,
     song,
 };
@@ -108,6 +109,7 @@ pub async fn list(app: &App, params: &Params<'_>) -> Outcome {
         if let Some(name) = automatic.station(uri).map(|it| it["Name"].clone()) {
             item.insert("Title".into(), name);
         }
+        names::show(app, &mut item);
         let position = if expression.is_empty() {
             offset + position
         } else {

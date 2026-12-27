@@ -3,6 +3,7 @@ import { currentSongQuery, playerStateQuery } from '../../api/queries';
 import { Cover, hueStyle } from '../../components/cover';
 import { t } from '../../i18n';
 import { songArtist, songTitle } from '../../lib/song-text';
+import { EditNameButton } from '../songs/edit-name';
 import { DetailsLink, FavouriteButton, PlaylistButton } from '../songs/song-buttons';
 import { useNamedSong } from '../songs/use-named-song';
 import { ModeButtons, PlayButton } from './controls';
@@ -35,6 +36,7 @@ export function NowPlaying() {
               <div className="mt-3 -ml-2 flex">
                 <FavouriteButton uri={song.uri} title={songTitle(song)} className="text-white hover:text-white" />
                 <PlaylistButton uri={song.uri} title={songTitle(song)} className="text-white hover:text-white" />
+                <EditNameButton song={song} className="text-white hover:text-white" />
                 <DetailsLink uri={song.uri} title={songTitle(song)} className="text-white" />
               </div>
             )}

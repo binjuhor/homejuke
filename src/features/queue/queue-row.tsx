@@ -10,6 +10,7 @@ import { IconButton } from '../../components/icon-button';
 import { t } from '../../i18n';
 import { formatTime } from '../../lib/format-time';
 import { songArtist, songTitle } from '../../lib/song-text';
+import { EditNameButton } from '../songs/edit-name';
 import { useNamedSong } from '../songs/use-named-song';
 
 interface Props {
@@ -69,6 +70,8 @@ export function QueueRow({ song: listed, current, random }: Props) {
         )}
       </button>
       <div className="flex shrink-0 text-muted">
+        {/* Phones have no room for it. The page of the current song has one too. */}
+        <EditNameButton song={song} className="max-md:hidden" />
         {!current && (
           <IconButton icon={ListStart} size={18} label={t.queue.playNext(title)} onClick={() => playNext.mutate()} />
         )}

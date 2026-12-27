@@ -15,7 +15,7 @@ test.describe('on a phone', () => {
     const widget = { replace: false, oldpos: 0, name: 'Widget', refresh: 0, size: '2x2', script: 'Widget', arguments: {} };
     expect((await api(page, 'HOME_WIDGET_SCRIPT_SAVE', widget)).error).toBeUndefined();
     await open(page, '');
-    await expect(page.getByRole('button', { name: /^Edit/ })).toHaveCount(2);
+    await expect(page.getByRole('button', { name: /^Edit (shortcuts|widgets)/ })).toHaveCount(2);
     for (const path of PAGES) {
       await open(page, path);
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(360);

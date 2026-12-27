@@ -6,6 +6,7 @@ import { IconButton } from '../../components/icon-button';
 import { t } from '../../i18n';
 import { goBack } from '../../lib/router';
 import { songArtist, songTitle } from '../../lib/song-text';
+import { EditNameButton } from '../songs/edit-name';
 import { DetailsLink, FavouriteButton, PlaylistButton } from '../songs/song-buttons';
 import { useNamedSong } from '../songs/use-named-song';
 import { ModeButtons, PlayButton, SkipButton } from './controls';
@@ -27,6 +28,7 @@ export function PlayingPage() {
           <>
             <FavouriteButton uri={song.uri} title={title} />
             <PlaylistButton uri={song.uri} title={title} />
+            <EditNameButton song={song} />
             <DetailsLink uri={song.uri} title={title} />
           </>
         )}

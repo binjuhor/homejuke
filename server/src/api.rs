@@ -3,6 +3,7 @@
 use crate::{
     App, ask_mympd, automatic, home, library,
     mpd::{self, Command, Error, Pairs},
+    names,
     player::Player,
     playlists, radio, scripts,
     settings::{self, Settings},
@@ -282,6 +283,9 @@ async fn run(app: &App, method: &str, params: &Params<'_>) -> Outcome {
     }
     if ["LIKE", "RATING"].contains(&method) {
         return triggers::rate(app, method, params).await;
+    }
+    if method == "SONG_RENAME" {
+        return names::rename(app, params).await;
     }
     if method == "SETTINGS_GET" {
         return all_settings(app).await;
@@ -594,6 +598,9 @@ async fn current_song(app: &App) -> Outcome {
         if let Some(station) = automatic.station(song::uri(&song)) {
             details["webradio"] = station;
         }
+        if let Some(details) = details.as_object_mut() {
+            names::show(app, details);
+        }
         return Ok(Reply::Data(details));
     }
     let command = Command::new("sticker").arg("list").arg("song");
@@ -647,6 +654,9 @@ async fn queue(app: &App, params: &Params<'_>) -> Outcome {
         {
             entry["webradio"] = station;
             entry["Type"] = json!("webradio");
+        }
+        if let Some(entry) = entry.as_object_mut() {
+            names::show(app, entry);
         }
         entry
     };

@@ -1,7 +1,7 @@
 //! Runs scripts, as a program of its own. Scripts can run any command, so they belong in a container
 //! without access to accounts, tokens and the data of the server.
 
-use crate::web;
+use crate::{tags, web};
 use axum::{
     Json, Router,
     body::{Body, to_bytes},
@@ -17,6 +17,7 @@ use sha1::{Digest, Sha1};
 use sha2::Sha256;
 use std::{
     collections::HashMap,
+    path::PathBuf,
     sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
@@ -40,6 +41,8 @@ struct Runner {
     server: String,
     http: web::Client,
     memory: Memory,
+    /// The music folder, which scripts may change.
+    music: PathBuf,
 }
 
 fn now() -> u64 {
@@ -396,15 +399,27 @@ async fn check(content: String) -> String {
         .unwrap_or_default()
 }
 
-pub fn router(server: String) -> Router {
+/// Changes the title and artist inside a song. Gives back the reason if that isn't possible.
+async fn rename(State(runner): State<Runner>, Json(call): Json<Value>) -> Response {
+    let done = spawn_blocking(move || tags::answer(&runner.music, &call)).await;
+    match done {
+        Ok(Ok(())) => StatusCode::OK.into_response(),
+        Ok(Err(reason)) => (StatusCode::UNPROCESSABLE_ENTITY, reason).into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+pub fn router(server: String, music: PathBuf) -> Router {
     let runner = Runner {
         server,
         http: web::client(),
         memory: Memory::default(),
+        music,
     };
     Router::new()
         .route("/run", post(run))
         .route("/check", post(check))
+        .route("/rename", post(rename))
         .route("/health", any(|| async { StatusCode::OK }))
         .layer(DefaultBodyLimit::max(MAX_CALL))
         .with_state(runner)
@@ -419,6 +434,7 @@ mod tests {
             server: "http://127.0.0.1:1/".into(),
             http: web::client(),
             memory: Memory::default(),
+            music: PathBuf::new(),
         };
         let call = json!({
             "name": "Test", "event": "user", "requestid": 7, "token": "", "content": content,

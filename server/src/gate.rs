@@ -722,6 +722,7 @@ mod tests {
             "HOME_ICON_RM",
             "DATABASE_UPDATE",
             "PRESET_SAVE",
+            "SONG_RENAME",
             "SOMETHING_NEW",
         ] {
             assert!(!is_for_everyone(method), "{method}");

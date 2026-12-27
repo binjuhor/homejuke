@@ -39,6 +39,7 @@ test.describe('someone without admin rights', () => {
       call('CONNECTION_SAVE'),
       call('HOME_ICON_RM', { pos: 0 }),
       call('PLAYER_OPTIONS_SET', { random: false, name: 'Morning' }),
+      call('SONG_RENAME', { uri: 'two.mp3', title: 'x', artist: 'x' }),
       call('SOMETHING_NEW'),
       { ...call('PLAYER_STATE'), method: 'INTERNAL_API_SCRIPTS_INIT' },
     ];
@@ -79,6 +80,12 @@ test.describe('someone without admin rights', () => {
     expect(await sendRaw(request, baseURL!, '/script-message', json, body)).toBe(404);
     const allowed = JSON.stringify(call('PLAYER_STATE'));
     expect(await sendRaw(request, baseURL!, '/api/default', json, allowed)).toBe(200);
+  });
+
+  test('sees no way to change the names of songs', async ({ page }) => {
+    await page.goto('/app/#/song/two.mp3');
+    await expect(page.getByRole('button', { name: 'Add Second Song to a playlist' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Edit the name/ })).toHaveCount(0);
   });
 
   test('runs scripts but sees no way to change them', async ({ page }) => {

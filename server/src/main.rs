@@ -15,6 +15,7 @@ mod import;
 mod library;
 mod live;
 mod mpd;
+mod names;
 mod pictures;
 mod player;
 mod playlists;
@@ -25,6 +26,7 @@ mod settings;
 mod smart;
 mod song;
 mod store;
+mod tags;
 mod timers;
 mod triggers;
 mod web;
@@ -251,7 +253,8 @@ async fn main() {
     let address = setting("LISTEN_ADDRESS", "0.0.0.0:8080");
     if env::args().nth(1).as_deref() == Some("run-scripts") {
         let server = setting("SERVER_ADDRESS", "homejuke-server:8080");
-        return listen(&address, runner::router(format!("http://{server}/"))).await;
+        let music = setting("MUSIC_FOLDER", "/var/lib/mpd/music").into();
+        return listen(&address, runner::router(format!("http://{server}/"), music)).await;
     }
     if env::args().nth(1).as_deref() == Some("import") {
         let (Some(from), to) = (env::args().nth(2), setting("DATA_FOLDER", "")) else {

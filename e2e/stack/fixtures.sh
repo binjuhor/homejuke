@@ -17,5 +17,6 @@ printf 'Just a line about the rain\n' > /music/two.txt
 mkdir -p /music/youtube
 cp /real-scripts/*.lua /test-scripts/*.lua /scripts/
 chown -R 1000:1000 /scripts
-chown 1000:1000 /music/youtube
+# The other files and folders belong to root, so they can't be changed.
+chown 1000:1000 /music /music/two.mp3 /music/youtube
 chmod -R a+rX /music

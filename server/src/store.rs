@@ -17,6 +17,8 @@ pub enum Kind {
     Setting,
     /// How to reach MPD.
     Connection,
+    /// The name that people gave to a song without a file.
+    SongName,
 }
 
 impl Kind {
@@ -30,6 +32,7 @@ impl Kind {
             Kind::List => "list",
             Kind::Setting => "setting",
             Kind::Connection => "connection",
+            Kind::SongName => "song name",
         }
     }
 }

@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { EllipsisVertical, Info, ListMusic, ListPlus } from 'lucide-react';
+import { EllipsisVertical, Info, ListMusic, ListPlus, Pencil } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { call } from '../../api/client';
 import type { Song } from '../../api/types';
@@ -13,6 +13,7 @@ import { formatTime } from '../../lib/format-time';
 import { navigate, pathTo } from '../../lib/router';
 import { songArtist, songTitle } from '../../lib/song-text';
 import { AddToPlaylist } from '../playlists/add-to-playlist';
+import { EditName, EditNameButton, useCanEditName } from './edit-name';
 import { DetailsLink, FavouriteButton, PlaylistButton } from './song-buttons';
 import { useNamedSong } from './use-named-song';
 
@@ -26,7 +27,8 @@ interface Props {
 export function SongRow({ song: listed, action }: Props) {
   const song = useNamedSong(listed);
   const title = songTitle(song) || t.song.unknown;
-  const [open, setOpen] = useState<'menu' | 'playlist' | null>(null);
+  const [open, setOpen] = useState<'menu' | 'playlist' | 'name' | null>(null);
+  const canEditName = useCanEditName(song.uri);
   const isFile = !song.uri.includes('://');
   const add = useMutation({
     mutationFn: (play: boolean) => call('QUEUE_APPEND_URIS', { uris: [song.uri], play }),
@@ -58,6 +60,7 @@ export function SongRow({ song: listed, action }: Props) {
         <div className="flex max-md:hidden">
           <IconButton icon={ListPlus} size={18} label={t.song.queue(title)} onClick={() => add.mutate(false)} />
           <PlaylistButton uri={song.uri} title={title} />
+          <EditNameButton song={song} />
           <DetailsLink uri={song.uri} title={title} className="hover:text-ink" />
         </div>
         <IconButton
@@ -72,16 +75,18 @@ export function SongRow({ song: listed, action }: Props) {
       {open === 'menu' && (
         <ActionSheet
           title={title}
-          // Choosing the playlist comes next, after this one has closed.
+          // The next dialog opens after this one has closed.
           onClose={() => setOpen((now) => (now === 'menu' ? null : now))}
           actions={[
             { icon: ListPlus, label: t.collection.queue, run: () => add.mutate(false) },
             { icon: ListMusic, label: t.song.choosePlaylist, run: () => setOpen('playlist') },
+            ...(canEditName ? [{ icon: Pencil, label: t.song.name.edit, run: () => setOpen('name') }] : []),
             ...(isFile ? [{ icon: Info, label: t.songDetails.title, run: () => navigate(pathTo('song', song.uri)) }] : []),
           ]}
         />
       )}
       {open === 'playlist' && <AddToPlaylist uri={song.uri} title={title} onClose={() => setOpen(null)} />}
+      {open === 'name' && <EditName song={song} onClose={() => setOpen(null)} />}
     </li>
   );
 }
