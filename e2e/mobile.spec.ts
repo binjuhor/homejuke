@@ -9,6 +9,13 @@ test.describe('on a phone', () => {
 
   test('every page fits, and buttons are large enough to tap', async ({ page }) => {
     test.setTimeout(60_000);
+    // The home page has more buttons with a shortcut and a widget.
+    const look = { replace: false, oldpos: 0, ligature: 'code', bgcolor: '#28a745', color: '#f8f9fa', image: '' };
+    await api(page, 'HOME_ICON_SAVE', { ...look, name: 'Pinned', cmd: 'execScriptFromOptions', options: ['Bare'] });
+    const widget = { replace: false, oldpos: 0, name: 'Widget', refresh: 0, size: '2x2', script: 'Widget', arguments: {} };
+    expect((await api(page, 'HOME_WIDGET_SCRIPT_SAVE', widget)).error).toBeUndefined();
+    await open(page, '');
+    await expect(page.getByRole('button', { name: /^Edit/ })).toHaveCount(2);
     for (const path of PAGES) {
       await open(page, path);
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(360);
@@ -19,8 +26,13 @@ test.describe('on a phone', () => {
           .filter(({ box }) => box.height < 40 || box.width < 40)
           .map(({ name, box }) => `${name}: ${Math.round(box.width)}×${Math.round(box.height)}`),
       );
-      expect(small, path).toEqual([]);
+      expect.soft(small, path).toEqual([]);
     }
+  });
+
+  test.afterEach(async ({ page }) => {
+    const { data } = (await api(page, 'HOME_ICON_LIST', { offset: 0, limit: 100 })).result;
+    for (const _icon of data) await api(page, 'HOME_ICON_RM', { pos: 0 });
   });
 
   test('opens the full-screen player and returns to the page before', async ({ page }) => {
