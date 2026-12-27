@@ -31,7 +31,7 @@ import { SettingsPage } from './features/settings/settings-page';
 import { SongPage } from './features/song-details/song-page';
 import { useNamedSong } from './features/songs/use-named-song';
 import { t } from './i18n';
-import { parsePath, useHash } from './lib/router';
+import { PageLink, parsePath, useHash } from './lib/router';
 import { songArtist, songTitle } from './lib/song-text';
 
 const SYNC_MS = 3_000;
@@ -142,10 +142,10 @@ export function App() {
     <>
       <header className="sticky top-0 z-20 border-b border-line bg-canvas">
         <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 md:px-6">
-          <span className="flex items-center gap-2 text-lg font-bold">
+          <PageLink href="#/" className="flex h-10 items-center gap-2 text-lg font-bold">
             <img src={`${import.meta.env.BASE_URL}icons/icon.svg`} alt="" className="size-7" />
             {APP_NAME}
-          </span>
+          </PageLink>
           <MainNav current={section} place="top" />
           <UserMenu />
         </div>

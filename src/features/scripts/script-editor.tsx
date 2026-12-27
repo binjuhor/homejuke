@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type KeyboardEvent, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react';
 import { ApiError, call } from '../../api/client';
 import { serverInfoQuery } from '../../api/queries';
 import type { Methods } from '../../api/types';
@@ -12,6 +12,9 @@ import { t } from '../../i18n';
 import { navigate, PageLink, pathTo } from '../../lib/router';
 import { scriptsQuery } from './scripts-query';
 import { useRunScript } from './use-run-script';
+
+/** Loaded when needed, since most visits never open a script. */
+const CodeEditor = lazy(() => import('./code-editor'));
 
 export interface Draft {
   name: string;
@@ -134,7 +137,16 @@ export function ScriptEditor({ draftKey, original, savedAs, origin = LOCAL, noti
   });
   const busy = save.isPending || check.isPending;
   const problem = save.error ?? check.error;
-  const buttonClass = 'h-10 rounded-full border border-line px-4 text-sm font-semibold disabled:opacity-50';
+  const buttonClass = 'h-10 rounded-full border border-line bg-canvas px-4 text-sm font-semibold disabled:opacity-50';
+  const saveButton = useRef<HTMLButtonElement>(null);
+
+  function saveWithKeyboard(event: KeyboardEvent): void {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
+    event.preventDefault();
+    // Does nothing while the button is disabled.
+    saveButton.current?.click();
+  }
+
   return (
     <div className="px-2">
       <PageLink href={pathTo('scripts')} className="inline-flex h-10 items-center gap-2 text-sm text-muted">
@@ -154,26 +166,46 @@ export function ScriptEditor({ draftKey, original, savedAs, origin = LOCAL, noti
       {notice}
       {/* Deleting asks in a form of its own, which must stay outside this one. */}
       <form
+        onKeyDown={saveWithKeyboard}
         onSubmit={(event) => {
           event.preventDefault();
           check.reset();
           save.mutate(draft);
         }}
+        className="grid items-start gap-6 lg:grid-cols-[17rem_minmax(0,1fr)]"
       >
         <div className="flex flex-col gap-4">
-          <div className="grid gap-4 sm:grid-cols-[1fr_8rem]">
+          <label className="block text-sm">
+            {t.common.name}
+            <input
+              required
+              pattern=".*\S.*"
+              maxLength={200}
+              autoComplete="off"
+              value={draft.name}
+              onChange={(event) => change({ name: event.target.value })}
+              className={fieldClass}
+            />
+          </label>
+          {savedAs && name !== savedAs && <p className="text-sm text-accent">{t.scriptEditor.renameHint}</p>}
+          <div>
             <label className="block text-sm">
-              {t.common.name}
-              <input
-                required
-                pattern=".*\S.*"
-                maxLength={200}
-                autoComplete="off"
-                value={draft.name}
-                onChange={(event) => change({ name: event.target.value })}
-                className={fieldClass}
+              {t.scriptEditor.inputs}
+              <textarea
+                rows={3}
+                spellCheck={false}
+                autoCapitalize="off"
+                value={draft.inputs}
+                onChange={(event) => change({ inputs: event.target.value })}
+                aria-describedby="script-inputs-hint"
+                className={`${fieldClass} h-auto py-2 font-mono md:text-sm`}
               />
             </label>
+            <p id="script-inputs-hint" className="mt-2 text-xs text-muted">
+              {t.scriptEditor.inputsHint}
+            </p>
+          </div>
+          <div>
             <label className="block text-sm">
               {t.scriptEditor.order}
               <input
@@ -187,72 +219,62 @@ export function ScriptEditor({ draftKey, original, savedAs, origin = LOCAL, noti
                 className={fieldClass}
               />
             </label>
+            <p id="script-order-hint" className="mt-2 text-xs text-muted">
+              {t.scriptEditor.orderHint}
+            </p>
           </div>
-          {savedAs && name !== savedAs && <p className="text-sm text-accent">{t.scriptEditor.renameHint}</p>}
-          <p id="script-order-hint" className="text-sm text-muted">
-            {t.scriptEditor.orderHint}
-          </p>
-          <label className="block text-sm">
-            {t.scriptEditor.inputs}
-            <textarea
-              rows={3}
-              spellCheck={false}
-              autoCapitalize="off"
-              value={draft.inputs}
-              onChange={(event) => change({ inputs: event.target.value })}
-              aria-describedby="script-inputs-hint"
-              className={`${fieldClass} h-auto py-2 font-mono`}
-            />
-          </label>
-          <p id="script-inputs-hint" className="text-sm text-muted">
-            {t.scriptEditor.inputsHint}
-          </p>
-          <label className="block text-sm">
-            {t.scriptEditor.code}
-            <textarea
-              rows={20}
-              wrap="off"
-              spellCheck={false}
-              autoCapitalize="off"
-              value={draft.content}
-              onChange={(event) => change({ content: event.target.value })}
-              className={`${fieldClass} h-auto overflow-auto py-2 font-mono leading-relaxed md:text-sm`}
-            />
-          </label>
         </div>
-        {problem && (
-          <p role="alert" className="mt-4 text-sm break-words text-accent">
-            {problem.message}
-          </p>
-        )}
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button
-            disabled={busy || (!changed && savedAs !== '' && !notice)}
-            className="h-10 rounded-full bg-accent px-5 text-sm font-semibold text-on-accent disabled:opacity-50"
-          >
-            {t.common.save}
-          </button>
-          <button
-            type="button"
-            disabled={busy || !name}
-            onClick={() => {
-              save.reset();
-              check.mutate();
-            }}
-            className={buttonClass}
-          >
-            {t.scriptEditor.check}
-          </button>
-          {savedAs && !changed && !notice && (
-            <button type="button" onClick={() => run(savedAs, inputList(saved.inputs))} className={buttonClass}>
-              {t.scripts.run}
-            </button>
-          )}
-          {changed && (
-            <button type="button" disabled={busy} onClick={() => change(saved)} className={buttonClass}>
-              {t.scriptEditor.discard}
-            </button>
-          )}
+        <div className="min-w-0">
+          <div className="overflow-hidden rounded-lg border border-line">
+            <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface p-2">
+              <span aria-hidden className="mr-auto w-full pl-2 text-sm font-semibold sm:w-auto">
+                {t.scriptEditor.code}
+              </span>
+              {changed && (
+                <button type="button" disabled={busy} onClick={() => change(saved)} className={buttonClass}>
+                  {t.scriptEditor.discard}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy || !name}
+                onClick={() => {
+                  save.reset();
+                  check.mutate();
+                }}
+                className={buttonClass}
+              >
+                {t.scriptEditor.check}
+              </button>
+              {savedAs && !changed && !notice && (
+                <button type="button" onClick={() => run(savedAs, inputList(saved.inputs))} className={buttonClass}>
+                  {t.scripts.run}
+                </button>
+              )}
+              <button
+                ref={saveButton}
+                disabled={busy || (!changed && savedAs !== '' && !notice)}
+                className="h-10 rounded-full bg-accent px-5 text-sm font-semibold text-on-accent disabled:opacity-50"
+              >
+                {t.common.save}
+              </button>
+            </div>
+            {problem && (
+              <p role="alert" className="border-b border-line px-4 py-3 text-sm break-words text-accent">
+                {problem.message}
+              </p>
+            )}
+            <div className="h-[60dvh] min-h-72 lg:h-[calc(100dvh-21rem)] lg:min-h-96">
+              <Suspense>
+                <CodeEditor
+                  label={t.scriptEditor.code}
+                  value={draft.content}
+                  onChange={(content) => change({ content })}
+                />
+              </Suspense>
+            </div>
+          </div>
+          <p className="mt-2 hidden text-xs text-muted md:block">{t.scriptEditor.keysHint}</p>
         </div>
       </form>
     </div>

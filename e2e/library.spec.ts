@@ -165,6 +165,6 @@ test('remembers a running link while visiting other pages', async ({ page }) => 
   await page.getByRole('button', { name: 'Play now' }).click();
   await page.getByRole('link', { name: 'Library' }).click();
   await expect(page.getByText(/^This NhacCuaTui song is not available/)).toBeVisible();
-  await page.getByRole('link', { name: 'Home' }).click();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await expect(field).toHaveValue('https://www.nct.vn/song/missing');
 });

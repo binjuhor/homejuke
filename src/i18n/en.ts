@@ -132,6 +132,7 @@ export const en = {
     inputsHint:
       'Asked for when the script runs. A name alone is a text field. Others: “Pin|password”, “Loud|checkbox”, “Id|hidden”, “Room|select;Kitchen;Bath”. “radio” and “list” work like “select”.',
     code: 'Code (Lua)',
+    keysHint: 'Ctrl+S saves and Ctrl+F finds text (⌘ on a Mac). Tab indents; press Esc, then Tab, to leave the code.',
     check: 'Check for errors',
     valid: 'No syntax errors found.',
     saved: (name: string) => `Saved ${name}`,

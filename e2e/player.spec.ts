@@ -38,6 +38,13 @@ test('shows the current song and loads nothing from other hosts', async ({ page,
   expect(problems).toEqual([]);
 });
 
+test('the logo leads to the home page', async ({ page }) => {
+  await page.goto('/app/#/scripts');
+  await page.getByRole('link', { name: 'HomeJuke' }).click();
+  await expect(page.getByRole('region', { name: 'Up next' })).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/#\/$/);
+});
+
 test('pauses, resumes and skips', async ({ page }) => {
   await bar(page).getByRole('button', { name: 'Pause' }).click();
   await expect.poll(async () => (await playerState(page)).state).toBe('pause');
