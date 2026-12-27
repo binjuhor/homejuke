@@ -21,6 +21,10 @@
   --muted: light-dark(#5f5f68, #a5a5af);
   --accent: light-dark(#d6185a, #ff5c8f);
   --on-accent: light-dark(#ffffff, #1b0009);
+  --code-keyword: light-dark(#7a28b8, #cf9bff);
+  --code-string: light-dark(#0b6a3c, #8fdba6);
+  --code-number: light-dark(#9a4300, #ffb673);
+  --code-builtin: light-dark(#1450b0, #8ab8ff);
 }
 
 :root[data-theme='light'] {

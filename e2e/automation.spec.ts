@@ -74,10 +74,35 @@ test('keeps unsaved changes while visiting other pages', async ({ page }) => {
   await page.getByRole('link', { name: 'Library' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Library');
   await page.goBack();
-  await expect(code(page)).toHaveValue('return "two"');
+  await expect(code(page)).toHaveText('return "two"');
   await page.getByRole('button', { name: 'Discard changes' }).click();
-  await expect(code(page)).toHaveValue('return "one"');
+  await expect(code(page)).toHaveText('return "one"');
   await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+test('edits code with the keyboard', async ({ page }) => {
+  await saveScript(page, 'Made here', 'return 1');
+  const content = async () => (await api(page, 'SCRIPT_GET', { script: 'Made here' })).result.content;
+  await page.goto('/app/#/script/Made%20here');
+  await code(page).click();
+  await page.keyboard.press('ControlOrMeta+a');
+  // The letters and spaces must not control the player.
+  await page.keyboard.type('if x then\nn = "p l"');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(page.getByText('Saved Made here')).toHaveCount(0);
+  await expect(page.getByRole('alert')).toContainText('Syntax error');
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('\nend');
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(page.getByText('Saved Made here')).toBeVisible();
+  expect(await content()).toMatch(/^if x then\n\s+n = "p l"\n\s*end$/);
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await expect(code(page)).not.toBeFocused();
 });
 
 test('never replaces a script that was changed somewhere else', async ({ page }) => {
@@ -90,7 +115,7 @@ test('never replaces a script that was changed somewhere else', async ({ page })
   await page.getByRole('link', { name: 'Library' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Library');
   await page.goBack();
-  await expect(code(page)).toHaveValue('return "mine"');
+  await expect(code(page)).toHaveText('return "mine"');
   await save(page);
   await expect(page.getByRole('alert')).toContainText('was changed somewhere else');
   expect((await api(page, 'SCRIPT_GET', { script: 'Made here' })).result.content).toBe('return "theirs"');
@@ -151,7 +176,7 @@ test('shares scripts with classic myMPD in both directions', async ({ page, cont
   await classic.evaluate(() => (window as any).saveScript(document.querySelector('#modalScriptsEditFooter button')));
   await expect.poll(async () => (await api(page, 'SCRIPT_GET', { script: 'Made there' })).result?.content).toBe('return "from classic"');
   await page.goto('/app/#/script/Made%20there');
-  await expect(code(page)).toHaveValue('return "from classic"');
+  await expect(code(page)).toHaveText('return "from classic"');
   await expect(page.getByLabel('Position')).toHaveValue('7');
   await expect(page.getByLabel('Inputs')).toHaveValue('Room|select;Kitchen;Bath');
 });
@@ -271,7 +296,7 @@ test('shows the output of a widget without running any code in it', async ({ pag
   await dialog.getByLabel('Greeting').fill('Chào & "hi"');
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog).toHaveCount(0);
-  await page.getByRole('link', { name: 'Home' }).click();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   const widgets = page.getByRole('region', { name: 'Widgets' });
   await expect(widgets.getByText('Chào & "hi"')).toBeVisible();
   await expect(widgets.getByRole('link', { name: 'Good link' })).toHaveAttribute('href', 'https://example.com/');
@@ -348,7 +373,7 @@ test('imports and updates a published script, but only with a valid signature', 
   await page.goto('/app/?trusted#/scripts/import');
   expect(replaced).toBe(true);
   await page.getByRole('link', { name: 'Import Imported' }).click();
-  await expect(code(page)).toHaveValue('return "version 1"\n');
+  await expect(code(page)).toHaveText('return "version 1"\n');
   expect((await api(page, 'SCRIPT_GET', { script: 'Imported' })).error).toBeTruthy();
   await page.getByLabel('Name').fill('My import');
   await save(page);
@@ -385,7 +410,7 @@ test('plays an album from a shortcut', async ({ page }) => {
   await page.goto('/app/#/library/albums');
   await page.getByRole('link', { name: 'Other Album' }).click();
   await page.getByRole('button', { name: 'Add Other Album to the home page' }).click();
-  await page.getByRole('link', { name: 'Home' }).click();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await page.getByRole('region', { name: 'Shortcuts' }).getByRole('button', { name: 'Other Album' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('It\'s "quoted"');
 });

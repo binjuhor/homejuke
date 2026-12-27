@@ -49,7 +49,7 @@ test('runs PlayNCT from a shortcut and shows the name of the song', async ({ pag
   await page.goto('/app/#/scripts');
   await page.getByRole('button', { name: 'Add PlayNCT to the home page' }).click();
   await expect(page.getByRole('button', { name: 'Add PlayNCT to the home page' })).toHaveCount(0);
-  await page.getByRole('link', { name: 'Home' }).click();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await shortcuts(page).getByRole('button', { name: 'PlayNCT' }).click();
   const dialog = page.getByRole('dialog', { name: 'PlayNCT' });
   await dialog.getByLabel('NctLink').fill('https://www.nct.vn/playlist/abc');
@@ -113,7 +113,7 @@ test('copes with widgets and scripts it knows little about', async ({ page }) =>
   await api(page, 'PLAYLIST_CONTENT_APPEND_URIS', { plist: 'Favourites', uris: ['one.mp3'] });
   await page.goto('/app/#/playlist/Favourites');
   await page.getByRole('button', { name: 'Add Favourites to the home page' }).click();
-  await page.getByRole('link', { name: 'Home' }).click();
+  await page.getByRole('link', { name: 'Home', exact: true }).click();
   await expect(shortcuts(page).getByRole('listitem')).toHaveCount(1);
   await shortcuts(page).getByRole('button', { name: 'Edit shortcuts' }).click();
   await shortcuts(page).getByRole('button', { name: 'Remove shortcut Favourites' }).click();

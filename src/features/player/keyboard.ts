@@ -31,7 +31,7 @@ export function useKeyboardOn(): boolean {
 function isTaken({ target, ctrlKey, metaKey, altKey, defaultPrevented }: KeyboardEvent, key: string): boolean {
   if (ctrlKey || metaKey || altKey || defaultPrevented || document.querySelector('dialog[open]')) return true;
   const element = target instanceof HTMLElement ? target : null;
-  if (element?.closest('input:not([type=range], [type=checkbox], [type=radio]), textarea, select, [contenteditable]')) return true;
+  if (element?.closest('input:not([type=range], [type=checkbox], [type=radio]), textarea, select, [contenteditable], [data-typing]')) return true;
   return key === ' ' && element?.closest('button, a, summary, input:not([type=range]), [role=button]') != null;
 }
 
