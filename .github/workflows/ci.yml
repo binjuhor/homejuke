@@ -37,8 +37,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker compose --profile nct --profile youtube config --quiet
-      - run: docker build nct-proxy
-      - run: docker build youtube-proxy
+      - run: docker build proxies/nct
+      - run: docker build proxies/youtube
       - run: docker build -f server/Dockerfile .
 
   browser:
