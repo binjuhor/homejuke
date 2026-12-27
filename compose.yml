@@ -94,7 +94,7 @@ services:
 
   # Optional. Turned on with "nct" in COMPOSE_PROFILES in .env.
   nct-proxy:
-    build: ./nct-proxy
+    build: ./proxies/nct
     restart: unless-stopped
     profiles: ["nct"]
     user: "1000:1000"
@@ -105,7 +105,7 @@ services:
 
   # Optional. Turned on with "youtube" in COMPOSE_PROFILES in .env.
   youtube-proxy:
-    build: ./youtube-proxy
+    build: ./proxies/youtube
     restart: unless-stopped
     profiles: ["youtube"]
     init: true
