@@ -55,7 +55,7 @@ export function Queue() {
 
   return (
     <section aria-labelledby="queue-title" className="px-2 py-6 md:px-0">
-      <header className="mb-2 flex min-h-10 items-center justify-between gap-4 px-3">
+      <header className="mb-2 flex min-h-10 items-center justify-between gap-4 pr-1 pl-3">
         <h2 id="queue-title" className="text-lg font-semibold whitespace-nowrap">
           {t.queue.title}
           {total > 0 && <span className="block text-sm font-normal text-muted sm:ml-3 sm:inline">{t.queue.count(total)}</span>}

@@ -18,10 +18,10 @@ export function QueueActions({ hasCurrent }: { hasCurrent: boolean }) {
   });
   return (
     <div className="flex text-muted">
-      <IconButton icon={Save} label={t.queue.save} onClick={() => setOpen('save')} />
-      <IconButton icon={Shuffle} label={t.queue.shuffle} onClick={() => shuffle.mutate()} />
-      <IconButton icon={ListX} label={t.queue.crop} disabled={!hasCurrent} onClick={() => crop.mutate()} />
-      <IconButton icon={Trash2} label={t.queue.clear} onClick={() => setOpen('clear')} />
+      <IconButton icon={Save} size={18} label={t.queue.save} onClick={() => setOpen('save')} />
+      <IconButton icon={Shuffle} size={18} label={t.queue.shuffle} onClick={() => shuffle.mutate()} />
+      <IconButton icon={ListX} size={18} label={t.queue.crop} disabled={!hasCurrent} onClick={() => crop.mutate()} />
+      <IconButton icon={Trash2} size={18} label={t.queue.clear} onClick={() => setOpen('clear')} />
       {open === 'save' && (
         <Dialog
           title={t.queue.save}
